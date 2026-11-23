@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>CONTINU4 Upload</title>
+</head>
+<body>
+  <h1>Upload File</h1>
+  <input type="file" id="fileInput" />
+  <label>
+    Priority:
+    <select id="prioritySelect">
+      <option value="normal">Normal</option>
+      <option value="priority">Priority</option>
+    </select>
+  </label>
+  <label>
+    Deadline (epoch ms):
+    <input type="number" id="deadlineInput" />
+  </label>
+  <button id="startBtn">Start Upload</button>
+
+  <script type="module" src="./src/uploader.js"></script>
+</body>
+</html>
