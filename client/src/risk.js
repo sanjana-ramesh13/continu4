@@ -1,12 +1,19 @@
 // risk.js: every second, measures the network, sends the Metrics to /metrics,
-// and shows the Risk returned by the server. Exposes the latest state to the uploader.
+// and shows the Risk returned by the server. Exposes the confirmed state to the uploader.
+// The first readings are warm-up, and "lost" must be seen on several readings in a row
+// before it counts, so a start-up estimate cannot trigger a switch.
 
 import { probeLatency, buildMetrics } from './metrics.js';
 
 const API = 'http://localhost:8000/metrics';
-let latestState = 'unknown';
+const WARMUP_TICKS = 5;     // ignore the first readings while the speed estimate settles
+const LOST_CONFIRM = 3;     // "lost" must appear this many readings in a row
 
-// The state the uploader reads when it chooses the next part.
+let latestState = 'warming';
+let ticks = 0;
+let lostStreak = 0;
+
+// The confirmed state the uploader reads when it chooses the next part.
 export function getRiskState() {
   return latestState;
 }
@@ -21,9 +28,21 @@ function ensureDisplay() {
   return el;
 }
 
+// Turns one raw server reading into the confirmed state.
+function confirm(rawState) {
+  ticks++;
+  if (ticks <= WARMUP_TICKS) return 'warming';
+  if (rawState === 'lost') {
+    lostStreak++;
+    return lostStreak >= LOST_CONFIRM ? 'lost' : 'warming';
+  }
+  lostStreak = 0;
+  return rawState;
+}
+
 function showRisk(risk, metrics) {
-  // Speed 0 means no measurement yet, so the server's "lost" is not a real risk.
-  latestState = metrics.speed_bps > 0 ? risk.state : 'warming';
+  const rawState = metrics.speed_bps > 0 ? risk.state : 'warming';
+  latestState = confirm(rawState);
   const el = ensureDisplay();
   el.innerHTML = `
     <strong>State:</strong> ${latestState}<br>

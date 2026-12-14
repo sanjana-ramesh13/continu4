@@ -1,88 +1,184 @@
 // uploader.js: splits the file into head, priority and tail parts. Before each part,
 // it reads the live risk state: at_risk or lost sends the priority part next,
-// otherwise the parts go in file order. Each decision is logged to /actions.
-// All parts are joined on the server in file order.
+// otherwise the parts go in file order. When the state is lost and a part stalls,
+// it moves from path A (1081) to path B (1082), keeping the same upload ID.
+// If a part already has all its bytes on the server, it is finished, not restarted.
+// Every decision is queued and retried until the server records it, so nothing is
+// lost during an outage. All parts are joined on the server in file order.
 import {Upload} from 'tus-js-client';
 import {CHUNK_SIZE, computeChunkHash} from './utils.js';
 import {setTask, setConfirmed} from './metrics.js';
 import {getRiskState} from './risk.js';
 
-const ENDPOINT = 'http://localhost:1081/files/';
+const HOST = 'http://localhost';
+const PATH_A = 1081;
+const PATH_B = 1082;
+const ENDPOINT = `${HOST}:${PATH_A}/files/`;
 const STALL_MS = 8000;
 const RESTART_MS = 3000;
+const ACTION_RETRY_MS = 2000;
 const FILE_ORDER = ['head', 'priority', 'tail'];
 
+// Which path new uploads start on. Once switched, later parts use path B too.
+let activePort = PATH_A;
+
+// Actions waiting to be recorded on the server. Each stays here until a 200 comes back.
+const actionQueue = [];
+let actionFlushing = false;
+
+async function flushActions() {
+  if (actionFlushing) return;
+  actionFlushing = true;
+  while (actionQueue.length > 0) {
+    const action = actionQueue[0];
+    try {
+      const res = await fetch('http://localhost:8000/actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(action),
+      });
+      if (res.ok) {
+        actionQueue.shift();
+        continue;
+      }
+    } catch (e) {
+      // Network is down: keep the action and try again shortly.
+    }
+    break;
+  }
+  actionFlushing = false;
+  if (actionQueue.length > 0) setTimeout(flushActions, ACTION_RETRY_MS);
+}
+
+// Queues a client-side decision (CONTRACT Action: type, detail, t) and sends it.
+// The t is the moment of the decision, not the moment it reached the server.
+function logAction(type, detail) {
+  actionQueue.push({ type, detail, t: Date.now() });
+  flushActions();
+}
+
 /**
- * Upload one byte range as a tus partial upload, with checkpoints and a
- * single-restart stall guard. Resolves with the URL of the finished part.
+ * Upload one byte range as a tus partial upload, with checkpoints, a
+ * single-restart stall guard, and a live switch from path A to path B.
+ * Resolves with the URL of the finished part.
  */
 function uploadPart(blob, metadata, label, fileOffset, reportProgress) {
   return new Promise((resolve, reject) => {
+    let current = null;     // the live tus Upload for this part
+    let knownUrl = null;    // the part's upload URL, once tus has created it
     let stallTimer = null;
     let restartPending = false;
-
-    function scheduleRestart(reason) {
-      if (restartPending) return;
-      restartPending = true;
-      console.warn(`[${label}] Restarting in ${RESTART_MS / 1000}s: ${reason}`);
-      setTimeout(() => {
-        restartPending = false;
-        part.start();
-        armStallTimer();
-      }, RESTART_MS);
-    }
+    let finished = false;   // set once the part is complete, so no restart runs
+    let sentSoFar = 0;      // bytes the server has confirmed for this part
 
     function armStallTimer() {
       clearTimeout(stallTimer);
       stallTimer = setTimeout(() => scheduleRestart('no progress for 8 seconds'), STALL_MS);
     }
 
-    const part = new Upload(blob, {
-      endpoint: ENDPOINT,
-      headers: { 'Upload-Concat': 'partial' },
-      chunkSize: CHUNK_SIZE,
-      metadata: { ...metadata, part: label },
-      retryDelays: [0, 1000, 3000, 5000, 10000, 20000],
-      onError: err => {
-        console.error(`[${label}] Upload error:`, err);
-        scheduleRestart('upload error');
-      },
-      onProgress: (sent, total) => {
-        reportProgress(sent);
-        armStallTimer();
-        console.log(`[${label}] Uploaded ${sent}/${total}`);
-      },
-      onSuccess: () => {
-        clearTimeout(stallTimer);
+    function finish(url) {
+      if (finished) return;
+      finished = true;
+      clearTimeout(stallTimer);
+      restartPending = false;
+      resolve(url);
+    }
+
+    // Creates a tus Upload. If uploadUrl is given, tus resumes that upload
+    // (it asks the server for the offset) instead of creating a new one.
+    function makeUpload(uploadUrl) {
+      const opts = {
+        endpoint: `${HOST}:${activePort}/files/`,
+        headers: { 'Upload-Concat': 'partial' },
+        chunkSize: CHUNK_SIZE,
+        metadata: { ...metadata, part: label },
+        retryDelays: [0, 1000, 3000, 5000, 10000, 20000],
+        onError: err => {
+          if (u !== current || finished) return;
+          console.error(`[${label}] Upload error:`, err);
+          scheduleRestart('upload error');
+        },
+        onProgress: (sent, total) => {
+          if (u !== current || finished) return;
+          sentSoFar = sent;
+          reportProgress(sent);
+          armStallTimer();
+          console.log(`[${label}] Uploaded ${sent}/${total}`);
+        },
+        onSuccess: () => {
+          if (u !== current) return;
+          finish(u.url || knownUrl);
+        },
+        onChunkComplete: async (chunkSize, bytesUploaded) => {
+          if (u !== current || finished) return;
+          const offset = bytesUploaded - chunkSize;
+          const chunk = blob.slice(offset, bytesUploaded);
+          const hash = await computeChunkHash(new Uint8Array(await chunk.arrayBuffer()));
+          fetch('http://localhost:8000/checkpoints', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ offset: fileOffset + offset, sha256: hash }),
+          })
+            .then(r => r.json())
+            .then(res => console.log(`[${label}] Checkpoint stored`, res))
+            .catch(e => console.error(`[${label}] Checkpoint error`, e));
+        },
+        onShouldRetry: (error) => {
+          const status = error.originalResponse ? error.originalResponse.getStatus() : null;
+          if (status === null) return true;
+          if (status === 429) return true;
+          return status >= 500 && status <= 599;
+        },
+      };
+      if (uploadUrl) opts.uploadUrl = uploadUrl;
+      const u = new Upload(blob, opts);
+      return u;
+    }
+
+    // Schedules exactly one restart. Three outcomes:
+    // 1. All bytes already on the server: the part is finished, nothing restarts.
+    // 2. State is lost and the part is on path A: switch to path B, then restart.
+    // 3. Otherwise: restart on the same path.
+    function scheduleRestart(reason) {
+      if (restartPending || finished) return;
+      restartPending = true;
+
+      if (sentSoFar >= blob.size) {
+        console.warn(`[${label}] All bytes already on the server, finishing part`);
+        finish(knownUrl || (current && current.url));
+        return;
+      }
+
+      const url = current && (current.url || knownUrl);
+      if (getRiskState() === 'lost' && activePort === PATH_A && url) {
+        activePort = PATH_B;
+        knownUrl = url.replace(`:${PATH_A}`, `:${PATH_B}`);
+        console.warn(`[${label}] Switching to path B (${PATH_B}): ${reason}`);
+        logAction('switch', `${label}: moved from path A to path B (risk lost)`);
+
+        const old = current;
+        current = makeUpload(knownUrl);
+        // Stop the old upload's requests. abort(false) keeps the server's upload.
+        Promise.resolve(old.abort(false)).catch(() => {});
+      } else {
+        console.warn(`[${label}] Restarting in ${RESTART_MS / 1000}s: ${reason}`);
+      }
+
+      setTimeout(() => {
         restartPending = false;
-        resolve(part.url);
-      },
-      onChunkComplete: async (chunkSize, bytesUploaded) => {
-        const offset = bytesUploaded - chunkSize;
-        const chunk = blob.slice(offset, bytesUploaded);
-        const hash = await computeChunkHash(new Uint8Array(await chunk.arrayBuffer()));
-        fetch('http://localhost:8000/checkpoints', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ offset: fileOffset + offset, sha256: hash }),
-        })
-          .then(r => r.json())
-          .then(res => console.log(`[${label}] Checkpoint stored`, res))
-          .catch(e => console.error(`[${label}] Checkpoint error`, e));
-      },
-      onShouldRetry: (error) => {
-        const status = error.originalResponse ? error.originalResponse.getStatus() : null;
-        if (status === null) return true;
-        if (status === 429) return true;
-        return status >= 500 && status <= 599;
-      },
-    });
-    part.start();
+        if (finished) return;
+        current.start();
+        armStallTimer();
+      }, RESTART_MS);
+    }
+
+    current = makeUpload(null);
+    current.start();
     armStallTimer();
   });
 }
 
-// Chooses the next part and logs the decision to /actions.
+// Chooses the next part and logs the decision.
 function pickNext(pending) {
   const state = getRiskState();
   const atRisk = state === 'at_risk' || state === 'lost';
@@ -100,17 +196,7 @@ function pickNext(pending) {
   }
   if (!choice) choice = { index: 0, reason: 'fallback' };
 
-  // Record the decision on the server (CONTRACT Action: type, detail, t).
-  fetch('http://localhost:8000/actions', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      type: 'reorder',
-      detail: `next part ${pending[choice.index].label}: ${choice.reason}`,
-      t: Date.now(),
-    }),
-  }).catch(e => console.error('Action log failed', e));
-
+  logAction('reorder', `next part ${pending[choice.index].label}: ${choice.reason}`);
   return choice;
 }
 
