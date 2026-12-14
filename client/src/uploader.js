@@ -1,15 +1,18 @@
-// uploader.js – handles the TUS upload lifecycle (create, resume, patch chunks) and checkpoint posting.
-import {TusUpload, Upload} from 'tus-js-client';
+// uploader.js: handles the TUS upload lifecycle (create, resume, patch chunks) and checkpoint posting.
+import {Upload} from 'tus-js-client';
 import {CHUNK_SIZE, computeChunkHash} from './utils.js';
+import {setTask, setConfirmed} from './metrics.js';
+
+const STALL_MS = 8000;   // restart if no progress for this long
+let stallTimer = null;
 
 /**
  * Start uploading the selected file.
- * @param {File} file – the file object from the file input.
- * @param {string} priority – "priority" or "normal".
- * @param {number} deadlineMs – deadline expressed as epoch milliseconds.
+ * @param {File} file - the file object from the file input.
+ * @param {string} priority - "priority" or "normal".
+ * @param {number} deadlineMs - deadline expressed as epoch milliseconds.
  */
 export async function startUpload(file, priority, deadlineMs) {
-  // Build metadata required by the server (CONTRACT.md)
   const metadata = {
     filename: file.name,
     filetype: file.type || 'application/octet-stream',
@@ -17,24 +20,45 @@ export async function startUpload(file, priority, deadlineMs) {
     deadline_epoch_ms: deadlineMs,
   };
 
-  // --- Step 1: POST to create the upload (tusd) ---
+  setTask(file.size, deadlineMs);
+  setConfirmed(0);
+
+  // Restart the upload from the server's confirmed offset.
+  function restart(reason) {
+    console.warn(`Restarting upload: ${reason}`);
+    upload.abort();
+    setTimeout(() => upload.start(), 1000);
+  }
+
+  // Reset the stall timer every time progress moves.
+  function armStallTimer() {
+    clearTimeout(stallTimer);
+    stallTimer = setTimeout(() => restart('no progress for 8 seconds'), STALL_MS);
+  }
+
   const upload = new Upload(file, {
     endpoint: 'http://localhost:1081/files/',
     chunkSize: CHUNK_SIZE,
     metadata,
-    // tus-js-client automatically performs POST then PATCH.
-    onError: err => console.error('Upload error:', err),
-    onProgress: (bytesUploaded, bytesTotal) => console.log(`Uploaded ${bytesUploaded}/${bytesTotal}`),
-    onSuccess: () => console.log('Upload complete'),
-    // Hook after each successful PATCH request to post a checkpoint.
+    retryDelays: [0, 1000, 3000, 5000, 10000, 20000],
+    onError: err => {
+      console.error('Upload error:', err);
+      setTimeout(() => upload.start(), 3000);
+    },
+    onProgress: (bytesUploaded, bytesTotal) => {
+      setConfirmed(bytesUploaded);
+      armStallTimer();
+      console.log(`Uploaded ${bytesUploaded}/${bytesTotal}`);
+    },
+    onSuccess: () => {
+      clearTimeout(stallTimer);
+      console.log('Upload complete');
+    },
     onChunkComplete: async (chunkSize, bytesUploaded, totalSize) => {
-      // Determine the offset for the just‑uploaded chunk.
       const offset = bytesUploaded - chunkSize;
-      // Slice the chunk bytes from the original file.
       const chunk = file.slice(offset, bytesUploaded);
       const arrayBuf = await chunk.arrayBuffer();
       const hash = await computeChunkHash(new Uint8Array(arrayBuf));
-      // POST checkpoint to FastAPI.
       fetch('http://localhost:8000/checkpoints', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -44,13 +68,16 @@ export async function startUpload(file, priority, deadlineMs) {
         .then(res => console.log('Checkpoint stored', res))
         .catch(e => console.error('Checkpoint error', e));
     },
-    // Hook for resume – tus-js-client handles HEAD internally, but we expose a method.
-    onRetry: async (attempt, error) => {
-      console.warn(`Retry ${attempt} after error:`, error);
+    onShouldRetry: (error, retryAttempt, options) => {
+      const status = error.originalResponse ? error.originalResponse.getStatus() : null;
+      if (status === null) return true;
+      if (status === 429) return true;
+      if (status >= 500 && status <= 599) return true;
+      return false;
     },
   });
 
-  // Start the upload (tus-js-client will call POST, then PATCH repeatedly).
+  armStallTimer();
   upload.start();
 }
 
@@ -70,5 +97,4 @@ export function bindUI() {
   });
 }
 
-// Automatically bind UI when the module loads.
 bindUI();

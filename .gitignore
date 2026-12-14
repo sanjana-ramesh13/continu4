@@ -1,0 +1,5 @@
+uploads/
+client/node_modules/
+server/checkpoints.db
+__pycache__/
+*.bak*

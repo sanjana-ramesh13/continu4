@@ -1,0 +1,65 @@
+# PROGRESS
+
+## Phase 0 – Setup
+
+**Status:** passed
+
+**Goal:** Working local environment: project folders and git repo, CONTRACT.md and README.md, tusd and Toxiproxy running in Docker with host networking, the uploads/ folder in use, and the tusd proxy seeded in Toxiproxy.
+
+**Concepts learned:**
+- Docker: a container runs a service in isolation, started with `docker run` and inspected with `docker ps`. Host networking lets the container use the host's ports directly.
+- Toxiproxy: a proxy sits between client and server, so network faults can be injected. Its API creates proxies and returns JSON, which can be inspected with `curl`.
+
+**How to verify:**
+- `sudo docker ps` shows the tusd and toxiproxy containers running.
+- `curl -s http://localhost:8474/proxies` lists path_a (1081) and path_b (1082).
+- `curl -i -X OPTIONS http://localhost:1081/files/ -H "Tus-Resumable: 1.0.0"` returns 200 with a Tus-Resumable header.
+
+**Problems hit and fixes:**
+1. Docker permission denied: ran commands with sudo, added the user to the docker group. Still needs a logout and login.
+2. Port flags ignored with host networking: none needed, since host networking uses the host's ports.
+3. Uvicorn could not import app: app.py did not exist yet. Created it.
+4. Checkpoint returned 422: the body used the wrong key name. Changed it to sha256.
+5. tusd exited on start: permission denied on the storage folder. Fixed by recreating the container with the :Z volume flag (SELinux).
+6. Connection reset through port 1081: tusd was down. Fixed tusd, then restarted and reseeded Toxiproxy.
+
+**Open items:**
+- Docker group: needs a logout and login.
+- Speed units: confirm whether speed_bps means bits or bytes.
+- Test values: the checkpoint test used the SHA-256 of an empty string, not a real chunk.
+
+## Phase 1 – Browser uploader (in progress)
+
+**Working:**
+- Browser upload to http://localhost:1081/files/ through Toxiproxy reaches 100%, and tusd stores the file.
+- Integrity: a 5,000,000-byte upload's stored SHA-256 matches the original file.
+- Checkpoints: each chunk posts offset and sha256 to /checkpoints, and the chain links correctly (prev_hash matches the previous hash).
+
+**Open items:**
+- Checkpoint lag: the last checkpoint records offset 4980736 instead of 5000000. The file's SHA-256 matches, so no data is lost. Cause to confirm: the checkpoint is posted before the final chunk is counted. Fix after the resume test.
+- Resume test: not yet run.
+
+## Phase 1: Resume test (passed)
+
+- Outage: network set to Offline for about 10 seconds during a 50,000,000-byte upload.
+- Result: progress stopped, the browser retried, and the upload completed after the network returned. Progress continued from the server's confirmed offset, not from 0.
+- Integrity: the stored file's SHA-256 matches the original.
+- Note: the retries showed CORS errors while offline. This is expected, since the browser can't read a response when there's no connection.
+- Environment: results are from an emulated network (Toxiproxy).
+
+Status: Phase 1 passed. Remaining item: checkpoint lag (the last checkpoint offset sits one chunk behind the final size), to fix in a later pass.
+
+## Phase 2: How the network is measured
+
+The browser cannot read real network statistics such as packet loss. Every measurement is estimated from the browser's own requests, and all results come from an emulated network (Toxiproxy).
+
+- **Latency (latency_ms):** the time taken by one small OPTIONS request to the upload proxy (port 1081), in milliseconds. Sent once per second.
+- **Jitter (jitter_ms):** the standard deviation of the last 10 latency samples.
+- **Loss (loss_pct):** the percentage of the last 10 probes that failed. This is an estimate from request outcomes, not a count of lost packets.
+- **Speed (speed_bps):** confirmed bytes divided by elapsed time over the last 5 seconds, using upload progress.
+- **Remaining bytes and deadline:** calculated from the file size and the deadline entered by the user. They are not measured from the network.
+
+Limits:
+- A failed probe can also mean the proxy is busy, so loss is an approximation.
+- Speed reflects the upload's progress, which can lag behind the real link.
+- The risk shown is only as accurate as these estimates.
