@@ -3,8 +3,11 @@ import {Upload} from 'tus-js-client';
 import {CHUNK_SIZE, computeChunkHash} from './utils.js';
 import {setTask, setConfirmed} from './metrics.js';
 
-const STALL_MS = 8000;   // restart if no progress for this long
+const STALL_MS = 8000;     // restart if no progress for this long
+const RESTART_MS = 3000;   // wait before a restart, so the network can settle
+
 let stallTimer = null;
+let restartPending = false; // only one restart may be scheduled at a time
 
 /**
  * Start uploading the selected file.
@@ -22,18 +25,24 @@ export async function startUpload(file, priority, deadlineMs) {
 
   setTask(file.size, deadlineMs);
   setConfirmed(0);
+  restartPending = false;
 
-  // Restart the upload from the server's confirmed offset.
-  function restart(reason) {
-    console.warn(`Restarting upload: ${reason}`);
-    upload.abort();
-    setTimeout(() => upload.start(), 1000);
+  // Schedules exactly one restart. Further calls are ignored until it runs.
+  function scheduleRestart(reason) {
+    if (restartPending) return;
+    restartPending = true;
+    console.warn(`Restarting upload in ${RESTART_MS / 1000}s: ${reason}`);
+    setTimeout(() => {
+      restartPending = false;
+      upload.start();
+      armStallTimer();
+    }, RESTART_MS);
   }
 
-  // Reset the stall timer every time progress moves.
+  // Resets the stall timer every time progress moves.
   function armStallTimer() {
     clearTimeout(stallTimer);
-    stallTimer = setTimeout(() => restart('no progress for 8 seconds'), STALL_MS);
+    stallTimer = setTimeout(() => scheduleRestart('no progress for 8 seconds'), STALL_MS);
   }
 
   const upload = new Upload(file, {
@@ -43,7 +52,7 @@ export async function startUpload(file, priority, deadlineMs) {
     retryDelays: [0, 1000, 3000, 5000, 10000, 20000],
     onError: err => {
       console.error('Upload error:', err);
-      setTimeout(() => upload.start(), 3000);
+      scheduleRestart('upload error');
     },
     onProgress: (bytesUploaded, bytesTotal) => {
       setConfirmed(bytesUploaded);
@@ -52,6 +61,7 @@ export async function startUpload(file, priority, deadlineMs) {
     },
     onSuccess: () => {
       clearTimeout(stallTimer);
+      restartPending = false;
       console.log('Upload complete');
     },
     onChunkComplete: async (chunkSize, bytesUploaded, totalSize) => {

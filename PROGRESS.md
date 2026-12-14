@@ -63,3 +63,12 @@ Limits:
 - A failed probe can also mean the proxy is busy, so loss is an approximation.
 - Speed reflects the upload's progress, which can lag behind the real link.
 - The risk shown is only as accurate as these estimates.
+
+## Phase 2: Outage test with single restart (passed)
+
+- Outage: network set to Offline for about 10 seconds during a 500,000,000-byte upload.
+- Stall detection: one `Restarting upload` line per stall, no stacked retries.
+- Result: progress resumed from where it stopped and reached 500,000,000 bytes.
+- Integrity: the stored file's SHA-256 matches the original.
+- Note: a single chunk can be reported twice in the progress log after a restart. The final total is still exact.
+- Environment: emulated network (Toxiproxy).
