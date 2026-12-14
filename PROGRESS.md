@@ -72,3 +72,11 @@ Limits:
 - Integrity: the stored file's SHA-256 matches the original.
 - Note: a single chunk can be reported twice in the progress log after a restart. The final total is still exact.
 - Environment: emulated network (Toxiproxy).
+
+## Phase 3: Switch (passed)
+
+- Trigger: a part stalled for 8 seconds while the confirmed risk state was lost. The upload moved from path A (1081) to path B (1082), keeping the same upload ID.
+- Resume: the part continued from the server's confirmed offset, with no reset to zero.
+- Server record: every switch is queued and retried until the server records it. The switch record arrived after the outage, as type=switch.
+- Integrity: the joined file's SHA-256 matches bigfile.bin.
+- Limit: both paths use the same emulated profile, so the switch demonstrates routing and recovery, not a speed gain.

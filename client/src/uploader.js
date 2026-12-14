@@ -1,10 +1,10 @@
 // uploader.js: splits the file into head, priority and tail parts. Before each part,
-// it reads the live risk state: at_risk or lost sends the priority part next,
-// otherwise the parts go in file order. When the state is lost and a part stalls,
+// it reads the confirmed risk state: at_risk or lost sends the priority part next,
+// otherwise the parts go in file order. When a part stalls while the state is lost,
 // it moves from path A (1081) to path B (1082), keeping the same upload ID.
 // If a part already has all its bytes on the server, it is finished, not restarted.
-// Every decision is queued and retried until the server records it, so nothing is
-// lost during an outage. All parts are joined on the server in file order.
+// Every decision is queued and retried until the server records it. All parts are
+// joined on the server in file order.
 import {Upload} from 'tus-js-client';
 import {CHUNK_SIZE, computeChunkHash} from './utils.js';
 import {setTask, setConfirmed} from './metrics.js';
@@ -17,12 +17,13 @@ const ENDPOINT = `${HOST}:${PATH_A}/files/`;
 const STALL_MS = 8000;
 const RESTART_MS = 3000;
 const ACTION_RETRY_MS = 2000;
+const ACTION_TIMEOUT_MS = 2000;   // a request that hangs while offline must not block the queue
 const FILE_ORDER = ['head', 'priority', 'tail'];
 
 // Which path new uploads start on. Once switched, later parts use path B too.
 let activePort = PATH_A;
 
-// Actions waiting to be recorded on the server. Each stays here until a 200 comes back.
+// Decisions waiting to be recorded on the server. Each stays until the server returns 200.
 const actionQueue = [];
 let actionFlushing = false;
 
@@ -31,18 +32,22 @@ async function flushActions() {
   actionFlushing = true;
   while (actionQueue.length > 0) {
     const action = actionQueue[0];
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ACTION_TIMEOUT_MS);
     try {
       const res = await fetch('http://localhost:8000/actions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(action),
+        signal: controller.signal,
       });
+      clearTimeout(timer);
       if (res.ok) {
         actionQueue.shift();
         continue;
       }
     } catch (e) {
-      // Network is down: keep the action and try again shortly.
+      clearTimeout(timer);   // network down or timed out: keep the action and retry
     }
     break;
   }
@@ -50,8 +55,10 @@ async function flushActions() {
   if (actionQueue.length > 0) setTimeout(flushActions, ACTION_RETRY_MS);
 }
 
-// Queues a client-side decision (CONTRACT Action: type, detail, t) and sends it.
-// The t is the moment of the decision, not the moment it reached the server.
+// Retry as soon as the browser reports the connection is back.
+window.addEventListener('online', flushActions);
+
+// Queues a decision (CONTRACT Action: type, detail, t). t is the moment of the decision.
 function logAction(type, detail) {
   actionQueue.push({ type, detail, t: Date.now() });
   flushActions();
