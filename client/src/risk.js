@@ -1,27 +1,32 @@
 // risk.js: every second, measures the network, sends the Metrics to /metrics,
-// and shows the Risk returned by the server. If the server cannot be reached,
-// it shows the locally measured network state instead.
+// and shows the Risk returned by the server. Exposes the latest state to the uploader.
 
 import { probeLatency, buildMetrics } from './metrics.js';
 
 const API = 'http://localhost:8000/metrics';
+let latestState = 'unknown';
+
+// The state the uploader reads when it chooses the next part.
+export function getRiskState() {
+  return latestState;
+}
 
 function ensureDisplay() {
   let el = document.getElementById('riskDisplay');
   if (!el) {
     el = document.createElement('div');
     el.id = 'riskDisplay';
-    el.style.marginTop = '16px';
-    el.style.fontFamily = 'monospace';
     document.body.appendChild(el);
   }
   return el;
 }
 
 function showRisk(risk, metrics) {
+  // Speed 0 means no measurement yet, so the server's "lost" is not a real risk.
+  latestState = metrics.speed_bps > 0 ? risk.state : 'warming';
   const el = ensureDisplay();
   el.innerHTML = `
-    <strong>State:</strong> ${risk.state}<br>
+    <strong>State:</strong> ${latestState}<br>
     <strong>p_miss:</strong> ${risk.p_miss.toFixed(2)}<br>
     <strong>Reason:</strong> ${risk.reason}<br>
     <strong>Latency:</strong> ${metrics.latency_ms.toFixed(0)} ms,
@@ -31,8 +36,8 @@ function showRisk(risk, metrics) {
   `;
 }
 
-// Shown when the server cannot be reached: the local network measurements are still live.
 function showUnreachable(metrics) {
+  latestState = 'unreachable';
   const el = ensureDisplay();
   el.innerHTML = `
     <strong>State:</strong> network unreachable<br>

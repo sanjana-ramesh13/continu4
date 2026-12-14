@@ -1,24 +1,25 @@
-// uploader.js: splits the file into head, priority and tail parts, uploads the
-// priority part first, then joins all three on the server (tus concatenation).
-// Each part posts checkpoints and restarts after an outage (single-restart guard).
+// uploader.js: splits the file into head, priority and tail parts. Before each part,
+// it reads the live risk state: at_risk or lost sends the priority part next,
+// otherwise the parts go in file order. All parts are joined on the server in file order.
 import {Upload} from 'tus-js-client';
 import {CHUNK_SIZE, computeChunkHash} from './utils.js';
 import {setTask, setConfirmed} from './metrics.js';
+import {getRiskState} from './risk.js';
 
 const ENDPOINT = 'http://localhost:1081/files/';
-const STALL_MS = 8000;     // restart a part if no progress for this long
-const RESTART_MS = 3000;   // wait before a restart, so the network can settle
+const STALL_MS = 8000;
+const RESTART_MS = 3000;
+const FILE_ORDER = ['head', 'priority', 'tail'];
 
 /**
  * Upload one byte range as a tus partial upload, with checkpoints and a
  * single-restart stall guard. Resolves with the URL of the finished part.
  */
-function uploadPart(blob, metadata, label, fileOffset) {
+function uploadPart(blob, metadata, label, fileOffset, reportProgress) {
   return new Promise((resolve, reject) => {
     let stallTimer = null;
     let restartPending = false;
 
-    // Only one restart may be pending at a time.
     function scheduleRestart(reason) {
       if (restartPending) return;
       restartPending = true;
@@ -30,7 +31,6 @@ function uploadPart(blob, metadata, label, fileOffset) {
       }, RESTART_MS);
     }
 
-    // Reset the stall timer every time progress moves.
     function armStallTimer() {
       clearTimeout(stallTimer);
       stallTimer = setTimeout(() => scheduleRestart('no progress for 8 seconds'), STALL_MS);
@@ -47,7 +47,7 @@ function uploadPart(blob, metadata, label, fileOffset) {
         scheduleRestart('upload error');
       },
       onProgress: (sent, total) => {
-        setConfirmed(fileOffset + sent);
+        reportProgress(sent);
         armStallTimer();
         console.log(`[${label}] Uploaded ${sent}/${total}`);
       },
@@ -57,7 +57,6 @@ function uploadPart(blob, metadata, label, fileOffset) {
         resolve(part.url);
       },
       onChunkComplete: async (chunkSize, bytesUploaded) => {
-        // Hash the chunk that just completed, relative to this part.
         const offset = bytesUploaded - chunkSize;
         const chunk = blob.slice(offset, bytesUploaded);
         const hash = await computeChunkHash(new Uint8Array(await chunk.arrayBuffer()));
@@ -80,6 +79,22 @@ function uploadPart(blob, metadata, label, fileOffset) {
     part.start();
     armStallTimer();
   });
+}
+
+// Chooses the next part. Risk first: at_risk or lost sends priority ahead of the rest.
+// Otherwise the earliest pending part in file order goes next.
+function pickNext(pending) {
+  const state = getRiskState();
+  const atRisk = state === 'at_risk' || state === 'lost';
+  if (atRisk) {
+    const i = pending.findIndex(p => p.label === 'priority');
+    if (i !== -1) return { index: i, reason: `risk is ${state}` };
+  }
+  for (const label of FILE_ORDER) {
+    const i = pending.findIndex(p => p.label === label);
+    if (i !== -1) return { index: i, reason: `risk is ${state}, file order` };
+  }
+  return { index: 0, reason: 'fallback' };
 }
 
 /**
@@ -107,23 +122,30 @@ export async function startUpload(file, priority, deadlineMs, prStartPct, prEndP
   setTask(size, deadlineMs);
   setConfirmed(0);
 
-  // Each part keeps its byte position in the original file (fileOffset).
-  const parts = [
+  const pending = [
     { label: 'priority', blob: file.slice(start, end), fileOffset: start },
     { label: 'head', blob: file.slice(0, start), fileOffset: 0 },
     { label: 'tail', blob: file.slice(end, size), fileOffset: end },
   ].filter(p => p.blob.size > 0);
 
-  // Upload the priority part first, then head and tail.
   const urls = {};
-  for (const p of parts) {
-    console.log(`Starting ${p.label} part: ${p.blob.size} bytes`);
-    urls[p.label] = await uploadPart(p.blob, metadata, p.label, p.fileOffset);
+  let doneBytes = 0;
+
+  while (pending.length > 0) {
+    const { index, reason } = pickNext(pending);
+    const p = pending.splice(index, 1)[0];
+    console.log(`Next part: ${p.label} (${reason})`);
+
+    urls[p.label] = await uploadPart(
+      p.blob, metadata, p.label, p.fileOffset,
+      sent => setConfirmed(doneBytes + sent)
+    );
+    doneBytes += p.blob.size;
   }
 
-  // Join the parts in their original order: head, priority, tail.
-  const order = ['head', 'priority', 'tail'].filter(k => urls[k]);
-  console.log('Joining parts in order:', order);
+  // Join in file order, regardless of the order the parts were uploaded.
+  const order = FILE_ORDER.filter(k => urls[k]);
+  console.log('Joining parts in file order:', order);
 
   const joinRes = await fetch(ENDPOINT, {
     method: 'POST',
@@ -137,7 +159,6 @@ export async function startUpload(file, priority, deadlineMs, prStartPct, prEndP
   if (joinRes.ok) console.log('Upload complete');
 }
 
-// Export a convenience function for the UI.
 export function bindUI() {
   const fileInput = document.getElementById('fileInput');
   const prioritySelect = document.getElementById('prioritySelect');
