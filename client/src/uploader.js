@@ -1,6 +1,7 @@
 // uploader.js: splits the file into head, priority and tail parts. Before each part,
 // it reads the live risk state: at_risk or lost sends the priority part next,
-// otherwise the parts go in file order. All parts are joined on the server in file order.
+// otherwise the parts go in file order. Each decision is logged to /actions.
+// All parts are joined on the server in file order.
 import {Upload} from 'tus-js-client';
 import {CHUNK_SIZE, computeChunkHash} from './utils.js';
 import {setTask, setConfirmed} from './metrics.js';
@@ -81,20 +82,36 @@ function uploadPart(blob, metadata, label, fileOffset, reportProgress) {
   });
 }
 
-// Chooses the next part. Risk first: at_risk or lost sends priority ahead of the rest.
-// Otherwise the earliest pending part in file order goes next.
+// Chooses the next part and logs the decision to /actions.
 function pickNext(pending) {
   const state = getRiskState();
   const atRisk = state === 'at_risk' || state === 'lost';
+  let choice = null;
+
   if (atRisk) {
     const i = pending.findIndex(p => p.label === 'priority');
-    if (i !== -1) return { index: i, reason: `risk is ${state}` };
+    if (i !== -1) choice = { index: i, reason: `risk is ${state}` };
   }
-  for (const label of FILE_ORDER) {
-    const i = pending.findIndex(p => p.label === label);
-    if (i !== -1) return { index: i, reason: `risk is ${state}, file order` };
+  if (!choice) {
+    for (const label of FILE_ORDER) {
+      const i = pending.findIndex(p => p.label === label);
+      if (i !== -1) { choice = { index: i, reason: `risk is ${state}, file order` }; break; }
+    }
   }
-  return { index: 0, reason: 'fallback' };
+  if (!choice) choice = { index: 0, reason: 'fallback' };
+
+  // Record the decision on the server (CONTRACT Action: type, detail, t).
+  fetch('http://localhost:8000/actions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      type: 'reorder',
+      detail: `next part ${pending[choice.index].label}: ${choice.reason}`,
+      t: Date.now(),
+    }),
+  }).catch(e => console.error('Action log failed', e));
+
+  return choice;
 }
 
 /**
