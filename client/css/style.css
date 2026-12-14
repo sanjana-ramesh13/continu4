@@ -1,0 +1,68 @@
+body {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: #0f1620;
+  color: #e6edf5;
+  margin: 0;
+  padding: 40px;
+}
+
+h1 {
+  font-weight: 600;
+  margin: 0 0 24px 0;
+}
+
+.card {
+  background: #1a2433;
+  border: 1px solid #2a3a52;
+  border-radius: 12px;
+  padding: 24px;
+  max-width: 720px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+label {
+  font-size: 14px;
+  color: #9aa7bc;
+}
+
+input, select {
+  background: #0f1620;
+  color: #e6edf5;
+  border: 1px solid #2a3a52;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 14px;
+}
+
+button {
+  background: #4da3ff;
+  color: #0f1620;
+  border: none;
+  border-radius: 8px;
+  padding: 10px 20px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:hover {
+  background: #74b8ff;
+}
+
+#riskDisplay {
+  margin-top: 24px;
+  padding: 16px;
+  background: #0f1620;
+  border-radius: 8px;
+  border-left: 4px solid #4da3ff;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 14px;
+  line-height: 1.7;
+}
