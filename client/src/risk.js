@@ -1,19 +1,31 @@
-// risk.js: every second, measures the network, sends the Metrics to /metrics,
-// and shows the Risk returned by the server. Exposes the confirmed state to the uploader.
-// The first readings are warm-up, and "lost" must be seen on several readings in a row
-// before it counts, so a start-up estimate cannot trigger a switch.
+// risk.js: every second, measures the network. While a real upload runs, it records the
+// sample (/metrics) and gets the risk state for the chosen policy:
+//   no_action and rules: the formula state from /metrics
+//   rules_model: the trained model's state from /predict
+// Outside a run nothing is sent. Exposes the confirmed state and the policy to the uploader.
 
 import { probeLatency, buildMetrics } from './metrics.js';
 
-const API = 'http://localhost:8000/metrics';
-const WARMUP_TICKS = 5;     // ignore the first readings while the speed estimate settles
-const LOST_CONFIRM = 3;     // "lost" must appear this many readings in a row
+const API = 'http://localhost:8000';
+const WARMUP_TICKS = 5;
+const LOST_CONFIRM = 3;
 
-let latestState = 'warming';
-let ticks = 0;
+let policy = 'rules';
+let latestState = 'idle';
+let activeTicks = 0;
 let lostStreak = 0;
 
-// The confirmed state the uploader reads when it chooses the next part.
+export function setPolicy(p) {
+  policy = p;
+  activeTicks = 0;
+  lostStreak = 0;
+  latestState = 'warming';
+}
+
+export function getPolicy() {
+  return policy;
+}
+
 export function getRiskState() {
   return latestState;
 }
@@ -28,10 +40,13 @@ function ensureDisplay() {
   return el;
 }
 
-// Turns one raw server reading into the confirmed state.
+function isActive(m) {
+  return m.deadline_s > 0 && m.remaining_bytes > 0 && m.confirmed_bytes > 0;
+}
+
 function confirm(rawState) {
-  ticks++;
-  if (ticks <= WARMUP_TICKS) return 'warming';
+  activeTicks++;
+  if (activeTicks <= WARMUP_TICKS) return 'warming';
   if (rawState === 'lost') {
     lostStreak++;
     return lostStreak >= LOST_CONFIRM ? 'lost' : 'warming';
@@ -40,44 +55,74 @@ function confirm(rawState) {
   return rawState;
 }
 
+function latencyLine(metrics) {
+  return `<strong>Latency:</strong> ${metrics.latency_ms.toFixed(0)} ms,
+    <strong>Jitter:</strong> ${metrics.jitter_ms.toFixed(0)} ms,
+    <strong>Loss:</strong> ${metrics.loss_pct.toFixed(0)}%,
+    <strong>Speed:</strong> ${(metrics.speed_bps / 1000).toFixed(0)} kB/s`;
+}
+
+function showIdle(metrics) {
+  ensureDisplay().innerHTML = `
+    <strong>State:</strong> idle (no upload in progress)<br>
+    ${latencyLine(metrics)}
+  `;
+}
+
 function showRisk(risk, metrics) {
-  const rawState = metrics.speed_bps > 0 ? risk.state : 'warming';
-  latestState = confirm(rawState);
-  const el = ensureDisplay();
-  el.innerHTML = `
+  // After warm-up, zero speed is a real stall, not missing data: a confirmed 'lost' is
+  // kept, and any other state follows the policy's verdict. During warm-up, confirm()
+  // returns 'warming' whatever the sample says.
+  const stalled = metrics.speed_bps <= 0;
+  if (!(stalled && latestState === 'lost')) latestState = confirm(risk.state);
+  ensureDisplay().innerHTML = `
+    <strong>Policy:</strong> ${policy}<br>
     <strong>State:</strong> ${latestState}<br>
     <strong>p_miss:</strong> ${risk.p_miss.toFixed(2)}<br>
     <strong>Reason:</strong> ${risk.reason}<br>
-    <strong>Latency:</strong> ${metrics.latency_ms.toFixed(0)} ms,
-    <strong>Jitter:</strong> ${metrics.jitter_ms.toFixed(0)} ms,
-    <strong>Loss:</strong> ${metrics.loss_pct.toFixed(0)}%,
-    <strong>Speed:</strong> ${(metrics.speed_bps / 1000).toFixed(0)} kB/s
+    ${latencyLine(metrics)}
   `;
 }
 
 function showUnreachable(metrics) {
   latestState = 'unreachable';
-  const el = ensureDisplay();
-  el.innerHTML = `
+  ensureDisplay().innerHTML = `
     <strong>State:</strong> network unreachable<br>
     <strong>Reason:</strong> cannot reach the risk server (localhost:8000)<br>
-    <strong>Latency:</strong> ${metrics.latency_ms.toFixed(0)} ms,
-    <strong>Jitter:</strong> ${metrics.jitter_ms.toFixed(0)} ms,
-    <strong>Loss:</strong> ${metrics.loss_pct.toFixed(0)}%,
-    <strong>Speed:</strong> ${(metrics.speed_bps / 1000).toFixed(0)} kB/s
+    ${latencyLine(metrics)}
   `;
 }
 
 export async function riskTick() {
   await probeLatency();
-  const metrics = buildMetrics('A');
+  const metrics = buildMetrics();
+
+  if (!isActive(metrics)) {
+    activeTicks = 0;
+    lostStreak = 0;
+    latestState = 'idle';
+    showIdle(metrics);
+    return;
+  }
+
   try {
-    const res = await fetch(API, {
+    // Always record the sample first, so every policy's run has the same rows.
+    const recRes = await fetch(`${API}/metrics`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(metrics),
     });
-    const risk = await res.json();
+    let risk = await recRes.json();
+
+    if (policy === 'rules_model') {
+      const res = await fetch(`${API}/predict`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(metrics),
+      });
+      risk = await res.json();
+      if (!risk.state) throw new Error(risk.error || 'no model state');
+    }
     showRisk(risk, metrics);
   } catch (e) {
     showUnreachable(metrics);

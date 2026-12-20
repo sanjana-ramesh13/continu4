@@ -1,0 +1,5 @@
+run,profile,t,latency_ms,jitter_ms,loss_pct,speed_bps,remaining_bytes,confirmed_bytes,deadline_s,path,p_miss,state
+test_steady_1,steady,1797241240907,20.0,2.0,0.0,500000.0,1000000.0,200000.0,60.0,A,0.03333333333333333,on_track
+test_steady_1,steady,1797241240915,20.0,2.0,0.0,500000.0,1000000.0,200000.0,60.0,A,0.03333333333333333,on_track
+test_steady_1,steady,1797241240929,26.0,2.9933259094191533,0.0,0.0,0.0,50000000.0,0.0,A,0.0,on_track
+test_steady_1,steady,1797241240926,20.0,2.0,0.0,500000.0,1000000.0,200000.0,60.0,A,0.03333333333333333,on_track

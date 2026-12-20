@@ -21,8 +21,8 @@
         <option value="priority">Priority</option>
       </select>
 
-      <label for="deadlineInput">Deadline (epoch ms)</label>
-      <input type="number" id="deadlineInput">
+      <label for="deadlineSeconds">Deadline (seconds from Start)</label>
+      <input type="number" id="deadlineSeconds" min="1" placeholder="for example 380">
     </div>
 
     <div class="row">
@@ -30,6 +30,27 @@
       <input type="number" id="prStart" min="0" max="100" value="40">
       <label for="prEnd">to (%)</label>
       <input type="number" id="prEnd" min="0" max="100" value="60">
+    </div>
+
+    <div class="row">
+      <label for="policySelect">Policy</label>
+      <select id="policySelect">
+        <option value="no_action">no_action</option>
+        <option value="rules" selected>rules</option>
+        <option value="rules_model">rules_model</option>
+      </select>
+    </div>
+
+    <div class="row">
+      <label for="runName">Run name</label>
+      <input type="text" id="runName" value="run_1">
+      <label for="profileSelect">Network profile</label>
+      <select id="profileSelect">
+        <option value="steady">steady</option>
+        <option value="degrading">degrading</option>
+        <option value="sudden_drop">sudden_drop</option>
+        <option value="noisy">noisy</option>
+      </select>
     </div>
 
     <div class="row">

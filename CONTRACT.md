@@ -21,14 +21,17 @@ and must be labelled that way in any output or report.
   "speed_bps": number,
   "remaining_bytes": number,
   "confirmed_bytes": number,
+  "priority_remaining_bytes": number,
   "deadline_s": number,
   "path": "A" | "B" }
 
 `loss_pct` is estimated from failed or retried requests, not measured.
+`priority_remaining_bytes` is the part of `remaining_bytes` that belongs to the priority range.
+It is recorded for training labels; the risk formula and the model do not use it yet.
 
 Example:
 {"t":1732178400000,"latency_ms":87,"jitter_ms":12,"loss_pct":3,"speed_bps":1540000,
- "remaining_bytes":4820000,"confirmed_bytes":1180000,"deadline_s":142.5,"path":"A"}
+ "remaining_bytes":4820000,"confirmed_bytes":1180000,"priority_remaining_bytes":964000,"deadline_s":142.5,"path":"A"}
 
 ## Risk (returned by POST /metrics)
 { "p_miss": number (0 to 1),
