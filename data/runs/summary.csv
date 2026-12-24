@@ -42,3 +42,12 @@ drop20_no_action_2,sudden_drop,0,6553600,no_action
 drop20_rules_5,sudden_drop,1,10000000,rules
 drop20_no_action_3,sudden_drop,0,6291456,no_action
 drop20_rules_6,sudden_drop,1,10000000,rules
+train_1,sudden_drop,0,7077888,no_action
+train_2,sudden_drop,0,7077888,no_action
+train_3,sudden_drop,0,6815744,no_action
+train_4,sudden_drop,0,6815744,no_action
+train_5,sudden_drop,0,7340032,no_action
+train_6,sudden_drop,0,6815744,no_action
+train_7,sudden_drop,0,6815744,no_action
+drop20_rules_model_2,sudden_drop,1,10000000,rules_model
+drop20_rules_model_3,sudden_drop,1,10000000,rules_model
