@@ -44,7 +44,12 @@ Example:
 ## Action (sent to POST /actions)
 { "type": "reorder" | "checkpoint" | "split" | "preview" | "switch",
   "detail": string,
-  "t": number }
+  "t": number,
+  "run": string (optional) }
+
+`run` names the run the action belongs to. A queued action can reach the server after
+its run has stopped, so the client sends the name. Without it the server uses the run
+that is active, or an empty string.
 
 Example:
 {"type":"switch","detail":"Moved to path B after loss exceeded 5%.","t":1732178402000}
@@ -92,6 +97,31 @@ tusd handles all upload traffic on its own port. FastAPI never proxies uploads.
 | GET    | /checkpoints | none                 | Checkpoint[]     | Return the full checkpoint chain. |
 | POST   | /checkpoints | {"offset", "sha256"} | Checkpoint       | Append a checkpoint; server sets seq, prev_hash, hash. |
 | GET    | /health      | none                 | {"status": "ok"} | Liveness check. |
+
+## Run records (data/runs/)
+Written by the server while a run is active (between POST /run/start and POST /run/stop).
+The names `summary` and `actions` are reserved and cannot be used as run names.
+
+`<run>.csv`, one row per metrics sample:
+run, profile, policy, t, latency_ms, jitter_ms, loss_pct, speed_bps, remaining_bytes,
+confirmed_bytes, deadline_s, path, p_miss, state, priority_remaining_bytes,
+model_p_miss, model_state
+
+- `p_miss` and `state` come from the formula, under every policy.
+- `model_p_miss` and `model_state` come from the trained model, under every policy
+  (empty if no model is loaded). Under `rules_model` these are the values the client acts on.
+
+`summary.csv`, one row per finished run:
+run, profile, priority_on_time, priority_bytes_on_time, policy, model_version
+
+- `model_version` is the first 12 hex characters of the SHA-256 of model/model.txt,
+  read at server start (empty if no model is loaded).
+
+`actions.csv`, one row per action received on POST /actions:
+run, t, type, detail
+
+Older files keep the columns they were written with. When a column is added,
+summary.csv gains it at the end and older rows leave it empty.
 
 ## Server rules
 - POST /checkpoints: the server sets `seq` (previous seq + 1, starting at 0),

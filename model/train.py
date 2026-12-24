@@ -88,7 +88,7 @@ def label_run(df, on_time):
 def build_dataset(root=ROOT):
     """Return (labelled samples, {skipped run: reason})."""
     summary = pd.read_csv(root / "summary.csv")
-    names = sorted({f.stem for f in root.glob("*.csv")} - {"summary"} | set(summary["run"]))
+    names = sorted({f.stem for f in root.glob("*.csv")} - {"summary", "actions"} | set(summary["run"]))
     frames, skipped = [], {}
     for name in names:
         if name.startswith(HELD_BACK_PREFIX):

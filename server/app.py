@@ -20,18 +20,26 @@ DB_PATH = "checkpoints.db"
 ROOT_DIR = Path(__file__).resolve().parent.parent
 RUNS_DIR = ROOT_DIR / "data" / "runs"
 SUMMARY_PATH = RUNS_DIR / "summary.csv"
+ACTIONS_PATH = RUNS_DIR / "actions.csv"
 MODEL_PATH = ROOT_DIR / "model" / "model.txt"
 MODEL_FEATURES = ["latency_ms", "jitter_ms", "loss_pct", "speed_bps",
                   "remaining_bytes", "confirmed_bytes", "deadline_s"]
 METRIC_COLUMNS = [
     "run", "profile", "policy", "t", "latency_ms", "jitter_ms", "loss_pct", "speed_bps",
     "remaining_bytes", "confirmed_bytes", "deadline_s", "path", "p_miss", "state",
-    "priority_remaining_bytes",
+    "priority_remaining_bytes", "model_p_miss", "model_state",
 ]
 
-SUMMARY_COLUMNS = ["run", "profile", "priority_on_time", "priority_bytes_on_time", "policy"]
+SUMMARY_COLUMNS = ["run", "profile", "priority_on_time", "priority_bytes_on_time", "policy",
+                   "model_version"]
+ACTION_COLUMNS = ["run", "t", "type", "detail"]
+# File stems in RUNS_DIR that are not runs, so no run may take these names.
+RESERVED_NAMES = {"summary", "actions"}
 
 MODEL = lgb.Booster(model_file=str(MODEL_PATH)) if MODEL_PATH.exists() else None
+# First 12 hex characters of model.txt's SHA-256, fixed at server start.
+MODEL_VERSION = (hashlib.sha256(MODEL_PATH.read_bytes()).hexdigest()[:12]
+                 if MODEL is not None else "")
 
 app = FastAPI()
 
@@ -69,6 +77,9 @@ class Action(BaseModel):
     type: str
     detail: str
     t: int
+    # The run the action belongs to. A queued action can arrive after its run stopped,
+    # so the client names the run instead of relying on the current one.
+    run: Optional[str] = None
 
 
 class Checkpoint(BaseModel):
@@ -131,12 +142,22 @@ def compute_hash(seq: int, offset: int, sha256: str, prev_hash: str) -> str:
 
 def append_csv(path: Path, columns: List[str], row: dict) -> None:
     """Append one row to a CSV file, writing the header the first time.
-    An existing file keeps its own columns, so older files are never misaligned."""
+    An existing file keeps its own columns, plus any new ones in `columns` added at the
+    end (older rows get them empty), so rows are never misaligned."""
     RUNS_DIR.mkdir(parents=True, exist_ok=True)
     is_new = not path.exists()
     if not is_new:
         with path.open(newline="") as f:
-            columns = next(csv.reader(f), columns)
+            reader = csv.DictReader(f)
+            old_columns = reader.fieldnames or []
+            missing = [c for c in columns if c not in old_columns]
+            old_rows = list(reader) if missing else None
+        columns = old_columns + missing
+        if missing:
+            with path.open("w", newline="") as f:
+                writer = csv.DictWriter(f, fieldnames=columns)
+                writer.writeheader()
+                writer.writerows(old_rows)
     with path.open("a", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=columns, extrasaction="ignore")
         if is_new:
@@ -159,10 +180,22 @@ async def init_db():
         await db.commit()
 
 
+def model_risk(m: Metrics) -> Optional[Risk]:
+    """Risk from the trained model: p_miss >= 0.5 is reported as 'lost'. None without a model."""
+    if MODEL is None:
+        return None
+    x = np.array([[getattr(m, f) for f in MODEL_FEATURES]], dtype=float)
+    p = float(MODEL.predict(x)[0])
+    state = "lost" if p >= 0.5 else "on_track"
+    return Risk(p_miss=p, state=state, reason=f"model: priority miss probability {p:.2f}")
+
+
 @app.post("/metrics", response_model=Risk)
 async def post_metrics(m: Metrics):
     risk = compute_risk(m)
     if CURRENT_RUN["name"]:
+        # Recorded for every policy, so the model can be compared on all runs.
+        model = model_risk(m)
         append_csv(
             RUNS_DIR / f"{CURRENT_RUN['name']}.csv",
             METRIC_COLUMNS,
@@ -182,6 +215,8 @@ async def post_metrics(m: Metrics):
                 "p_miss": risk.p_miss,
                 "state": risk.state,
                 "priority_remaining_bytes": m.priority_remaining_bytes,
+                "model_p_miss": model.p_miss if model else None,
+                "model_state": model.state if model else None,
             },
         )
     return risk
@@ -190,16 +225,16 @@ async def post_metrics(m: Metrics):
 @app.post("/predict")
 async def predict(m: Metrics):
     """Risk from the trained model: p_miss >= 0.5 is reported as 'lost'."""
-    if MODEL is None:
+    risk = model_risk(m)
+    if risk is None:
         return {"error": "model not found: run model/train.py first"}
-    x = np.array([[getattr(m, f) for f in MODEL_FEATURES]], dtype=float)
-    p = float(MODEL.predict(x)[0])
-    state = "lost" if p >= 0.5 else "on_track"
-    return {"p_miss": p, "state": state, "reason": f"model: priority miss probability {p:.2f}"}
+    return risk
 
 
 def run_name_used(name: str) -> bool:
-    """True if a run with this name already has samples or a summary row."""
+    """True if a run with this name already has samples or a summary row, or is reserved."""
+    if name in RESERVED_NAMES:
+        return True
     if (RUNS_DIR / f"{name}.csv").exists():
         return True
     if not SUMMARY_PATH.exists():
@@ -235,6 +270,7 @@ async def run_stop(s: RunStop):
             "priority_on_time": int(s.priority_on_time),
             "priority_bytes_on_time": s.priority_bytes_on_time,
             "policy": CURRENT_RUN["policy"],
+            "model_version": MODEL_VERSION,
         },
     )
     CURRENT_RUN["name"] = None
@@ -245,7 +281,13 @@ async def run_stop(s: RunStop):
 
 @app.post("/actions")
 async def log_action(action: Action):
-    logger.info("action type=%s t=%s detail=%s", action.type, action.t, action.detail)
+    run = action.run or CURRENT_RUN["name"] or ""
+    logger.info("action run=%s type=%s t=%s detail=%s", run, action.type, action.t, action.detail)
+    append_csv(
+        ACTIONS_PATH,
+        ACTION_COLUMNS,
+        {"run": run, "t": action.t, "type": action.type, "detail": action.detail},
+    )
     return {"ok": True}
 
 

@@ -23,6 +23,7 @@ const JOIN_TIMEOUT_MS = 30000;
 const FILE_ORDER = ['head', 'priority', 'tail'];
 
 let activePort = PATH_A;
+let currentRun = null; // run name sent with each action
 
 // no_action is the passive baseline: file order, always path A, no interventions logged.
 // Stall restarts still happen under every policy, because they only resume the upload.
@@ -65,7 +66,7 @@ async function flushActions() {
 window.addEventListener('online', flushActions);
 
 function logAction(type, detail) {
-  actionQueue.push({ type, detail, t: Date.now() });
+  actionQueue.push({ type, detail, t: Date.now(), run: currentRun });
   flushActions();
 }
 
@@ -306,6 +307,7 @@ function pickNext(pending) {
 export async function startUpload(file, priority, deadlineMs, prStartPct, prEndPct, runName, profile, policy) {
   // The server writes one CSV row per metrics sample once the run is registered.
   await startRun({ name: runName, profile, policy });
+  currentRun = runName;
 
   setPolicy(policy);
   activePort = PATH_A; // a switch in an earlier run must not carry over
