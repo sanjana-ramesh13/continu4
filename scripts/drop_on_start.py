@@ -23,11 +23,13 @@ from sudden_drop import DROP_RATE_KB, set_bandwidth
 
 RUNS_DIR = Path(__file__).resolve().parent.parent / "data" / "runs"
 POLL_S = 0.2
+# Files the server keeps for all runs together; they grow during every run.
+NOT_RUNS = {"summary.csv", "actions.csv"}
 
 
 def run_files():
     """Size of each run file, so new files and reused names can be told apart."""
-    return {p: p.stat().st_size for p in RUNS_DIR.glob("*.csv") if p.name != "summary.csv"}
+    return {p: p.stat().st_size for p in RUNS_DIR.glob("*.csv") if p.name not in NOT_RUNS}
 
 
 def check_rate(expected_kb):
