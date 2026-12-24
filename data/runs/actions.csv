@@ -1,0 +1,16 @@
+run,t,type,detail
+drop20_rules_model_4,1798127611867,reorder,"next part head: risk is warming, file order"
+drop20_rules_model_4,1798127635984,reorder,paused head at 12320768 bytes: risk is lost
+drop20_rules_model_4,1798127635984,reorder,next part priority: risk is lost
+drop20_rules_model_4,1798127887933,reorder,"next part head: risk is lost, file order"
+drop20_rules_model_4,1798128081527,reorder,"next part tail: risk is idle, file order"
+drop20_rules_model_5,1798128629452,reorder,"next part head: risk is warming, file order"
+drop20_rules_model_5,1798128653592,reorder,paused head at 12582912 bytes: risk is lost
+drop20_rules_model_5,1798128653593,reorder,next part priority: risk is lost
+drop20_rules_model_5,1798128905561,reorder,"next part head: risk is lost, file order"
+drop20_rules_model_5,1798129092550,reorder,"next part tail: risk is idle, file order"
+drop20_rules_7,1798131293321,reorder,"next part head: risk is warming, file order"
+drop20_rules_7,1798131317450,reorder,paused head at 12320768 bytes: risk is at_risk
+drop20_rules_7,1798131317450,reorder,next part priority: risk is at_risk
+drop20_rules_7,1798131569419,reorder,"next part head: risk is lost, file order"
+drop20_rules_7,1798131762915,reorder,"next part tail: risk is idle, file order"
