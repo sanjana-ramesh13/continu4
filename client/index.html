@@ -13,6 +13,7 @@
       <span class="title">CONTINU4</span>
     </div>
     <div class="topbar-right">
+      <a class="mode-link" id="modeLink" href="?lab">Lab mode</a>
       <span class="note" title="All network behaviour is emulated with Toxiproxy">Emulated network</span>
       <span class="server" id="serverStatus"><span class="dot"></span><span class="label">Server: checking</span></span>
     </div>
@@ -98,7 +99,7 @@
         <span class="help">By when the important part must have arrived, counted from the moment you press Start.</span>
       </div>
 
-      <details class="section" id="experimentSection" open>
+      <details class="section lab-only" id="experimentSection" open>
         <summary>
           <span>Experiment settings</span>
           <span class="section-values" id="experimentValues"></span>

@@ -183,7 +183,7 @@ function renderParts() {
   $('totalText').textContent = `${formatBytes(sent)} of ${formatBytes(total)} · ${((sent / total) * 100).toFixed(0)} %`;
 }
 
-export function runStarted({ runName, profile, policy, startMs, deadlineMs, parts }) {
+export function runStarted({ runName, profile, policy, startMs, deadlineMs, parts, fileName }) {
   run = {
     runName, profile, policy, startMs, deadlineMs,
     parts: parts.map(p => ({ ...p, sent: 0, status: 'waiting' })),
@@ -192,8 +192,10 @@ export function runStarted({ runName, profile, policy, startMs, deadlineMs, part
   speedHistory = [];
   drawSpark();
   $('progressCard').hidden = false;
-  $('runTitle').textContent = runName;
-  $('runSub').textContent = `${profile} · ${policy} · deadline ${formatSeconds((deadlineMs - startMs) / 1000)}`;
+  const lab = document.body.classList.contains('lab');
+  const deadline = `deadline ${formatSeconds((deadlineMs - startMs) / 1000)}`;
+  $('runTitle').textContent = lab ? runName : (fileName || 'Upload');
+  $('runSub').textContent = lab ? `${profile} · ${policy} · ${deadline}` : `Deadline ${formatSeconds((deadlineMs - startMs) / 1000)} after Start`;
   $('resultBanner').hidden = true;
   $('activityLog').innerHTML = '';
   logLine('start', `Run started: ${formatSeconds((deadlineMs - startMs) / 1000)} deadline`);

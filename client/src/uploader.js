@@ -346,7 +346,7 @@ export async function startUpload(file, priority, deadlineMs, prStartPct, prEndP
   ].filter(p => p.blob.size > 0);
 
   ui.runStarted({
-    runName, profile, policy, startMs, deadlineMs,
+    runName, profile, policy, startMs, deadlineMs, fileName: file.name,
     parts: pending.map(p => ({ label: p.label, size: p.blob.size })),
   });
 
@@ -413,6 +413,20 @@ export async function startUpload(file, priority, deadlineMs, prStartPct, prEndP
 }
 
 const SETTINGS_KEY = 'continu4.setup';
+
+// User mode (default): file, deadline and Start only. Lab mode (?lab in the address):
+// policy, run name and profile for recording experiments.
+const LAB = new URLSearchParams(location.search).has('lab');
+// Policy in user mode. The formula had fewer false alarms than the model on unseen
+// networks (PROGRESS.md, Phase 5); change to 'rules_model' to use the model.
+const USER_POLICY = 'rules';
+const USER_PROFILE = 'user'; // label only; train.py skips runs whose policy acted
+
+function userRunName() {
+  const d = new Date();
+  const p = n => String(n).padStart(2, '0');
+  return `user_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
 
 const POLICY_HELP = {
   no_action: 'Uploads the file in order and never steps in. The baseline to compare against.',
@@ -504,7 +518,7 @@ export function bindUI() {
     document.getElementById('policyHelp').textContent = POLICY_HELP[checkedValue('policy')] || '';
     document.getElementById('profileHelp').textContent =
       `${PROFILE_HELP[profileSelect.value] || ''} Only a label for the results: set the network itself with the script.`;
-    if (!startBtn.disabled) startBtn.textContent = `Start upload · ${checkedValue('policy')}`;
+    if (!startBtn.disabled) startBtn.textContent = LAB ? `Start upload · ${checkedValue('policy')}` : 'Start upload';
     if (clearError) ui.showFormError('');
   }
 
@@ -531,6 +545,13 @@ export function bindUI() {
     }
   });
 
+  // Mode switch: hide the experiment settings for normal users.
+  const modeLink = document.getElementById('modeLink');
+  modeLink.textContent = LAB ? 'Exit lab mode' : 'Lab mode';
+  modeLink.href = LAB ? location.pathname : '?lab';
+  document.body.classList.toggle('lab', LAB);
+  for (const el of document.querySelectorAll('.lab-only')) el.hidden = !LAB;
+
   refresh();
   ui.initUI();
 
@@ -543,10 +564,10 @@ export function bindUI() {
     // An empty or past deadline would turn off the risk check and the recording.
     const deadlineS = Number(deadlineSeconds.value);
     if (!(deadlineS > 0)) { ui.showFormError('Enter a deadline in seconds from Start, for example 380.'); return; }
-    const name = runName.value.trim();
+    const name = LAB ? runName.value.trim() : userRunName();
     if (!name) { ui.showFormError('Enter a run name, for example steady_1.'); return; }
-    const policy = checkedValue('policy');
-    const profile = profileSelect.value;
+    const policy = LAB ? checkedValue('policy') : USER_POLICY;
+    const profile = LAB ? profileSelect.value : USER_PROFILE;
     if (!policy || !profile) { ui.showFormError('Choose a policy and a network profile.'); return; }
 
     saveSettings();
@@ -556,7 +577,7 @@ export function bindUI() {
       .finally(() => {
         ui.setFormLocked(false);
         // Ready for the next run of the series. The server refuses a name that exists.
-        if (lastRecorded === name) {
+        if (LAB && lastRecorded === name) {
           runName.value = nextRunName(name);
           saveSettings();
         }

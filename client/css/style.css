@@ -48,6 +48,9 @@ b { font-weight: 600; }
 }
 .title { font-weight: 700; letter-spacing: 0.03em; }
 .topbar-right { display: flex; align-items: center; gap: 16px; font-size: 13px; color: var(--muted); }
+.mode-link { color: var(--muted); text-decoration: none; border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; }
+.mode-link:hover { color: var(--text); border-color: var(--accent); }
+body.lab .mode-link { color: var(--warn); border-color: rgba(232, 179, 58, 0.4); }
 .server { display: inline-flex; align-items: center; gap: 6px; }
 .server .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
 .server.pill-ok .dot { background: var(--ok); }
