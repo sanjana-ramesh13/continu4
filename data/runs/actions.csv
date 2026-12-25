@@ -24,3 +24,8 @@ drop20_rules_model_7,1798175442827,reorder,paused head at 12058624 bytes: risk i
 drop20_rules_model_7,1798175442828,reorder,next part priority: risk is lost
 drop20_rules_model_7,1798175694783,reorder,"next part head: risk is lost, file order"
 drop20_rules_model_7,1798175894857,reorder,"next part tail: risk is idle, file order"
+demo_1,1798179139540,reorder,"next part head: risk is warming, file order"
+demo_1,1798179147546,reorder,paused head at 524288 bytes: risk is lost
+demo_1,1798179147548,reorder,next part priority: risk is lost
+demo_1,1798179172841,reorder,"next part head: risk is lost, file order"
+demo_1,1798179210100,reorder,"next part tail: risk is idle, file order"
