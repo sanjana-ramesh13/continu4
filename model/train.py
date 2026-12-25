@@ -1,5 +1,9 @@
 """Train a LightGBM model to predict whether a run will miss its priority deadline.
 
+Features come from model/features.py (shared with the server): they describe the risk
+(time needed for the bytes ahead vs time left, speed and latency trends, loss), not the
+kind of network, so the model can be used on a network it was not trained on.
+
 Usage:
     python model/train.py            evaluate only; model.txt is not changed
     python model/train.py --save     evaluate, then train on all usable runs and save
@@ -13,7 +17,9 @@ Which runs are used:
 - Runs named drop20_* are the policy comparison. They are never used for training.
 - Broken recordings are skipped by the checks in problem_with(), and the reason is printed.
 
-Evaluation never tests on a run the model was trained on. All runs use an emulated network.
+Evaluation never tests on a run the model was trained on. "Leave one profile out" tests
+each network profile with a model trained on the others only: that is the test for a new
+network. All runs use an emulated network.
 """
 import argparse
 from pathlib import Path
@@ -22,17 +28,14 @@ import lightgbm as lgb
 import numpy as np
 import pandas as pd
 
+from features import FEATURES, PRIORITY_END, PRIORITY_START, add_features
+
 ROOT = Path(__file__).resolve().parent.parent / "data" / "runs"
 MODEL_PATH = Path(__file__).resolve().parent / "model.txt"
-# Must match MODEL_FEATURES in server/app.py.
-FEATURES = ["latency_ms", "jitter_ms", "loss_pct", "speed_bps",
-            "remaining_bytes", "confirmed_bytes", "deadline_s"]
 HELD_BACK_PREFIX = "drop20_"
-# Used only for recordings without priority_remaining_bytes. They all used this range.
-PRIORITY_START = 0.40
-PRIORITY_END = 0.60
 WARMUP_ROWS = 5            # same as WARMUP_TICKS in client/src/risk.js
-MIN_ACTIVE_ROWS = 30       # shorter recordings are aborted or local test uploads
+LOST_CONFIRM = 3           # same as LOST_CONFIRM in client/src/risk.js
+MIN_ACTIVE_ROWS = 20       # shorter recordings are aborted or local test uploads
 MAX_GAP_S = 10.0           # a longer pause means recording stopped for a while
 MAX_STEP_BACK = 1_000_000  # a larger fall in confirmed bytes means a second upload
 
@@ -77,7 +80,7 @@ def problem_with(df, outcomes):
 
 def label_run(df, on_time):
     """Samples that count for one run, each labelled with the run's outcome."""
-    rows = active_rows(df).iloc[WARMUP_ROWS:]
+    rows = active_rows(add_features(df)).iloc[WARMUP_ROWS:]
     rows = rows[priority_remaining(rows) > 0].copy()
     rows["miss"] = 0 if on_time else 1
     # Each run counts equally in training, however long it lasted.
@@ -134,6 +137,47 @@ def held_out_predictions(data, column):
     return prob
 
 
+def first_alarm(lost, deadline_s):
+    """Seconds before the deadline when 'lost' is first confirmed (LOST_CONFIRM samples in
+    a row, as on the page), or None if it never is."""
+    streak = 0
+    for is_lost, left in zip(lost, deadline_s):
+        streak = streak + 1 if is_lost else 0
+        if streak >= LOST_CONFIRM:
+            return left
+    return None
+
+
+def run_level(data, prob):
+    """Per run: does the model / the formula confirm 'lost', and how long before the deadline."""
+    rows = []
+    for run, g in data.groupby("run", sort=False):
+        p = prob[g.index]
+        if p.isna().any():
+            continue
+        rows.append({
+            "run": run, "profile": g["profile"].iloc[0], "miss": g["miss"].iloc[0],
+            "model": first_alarm(p >= 0.5, g["deadline_s"]),
+            "formula": first_alarm(g["state"] == "lost", g["deadline_s"]),
+        })
+    return pd.DataFrame(rows)
+
+
+def print_run_level(runs, title):
+    """Detection of missed runs and false alarms on on-time runs, per profile."""
+    print(f"\n{title} (per run: missed runs detected, on-time runs with a false alarm)")
+    print(f"  {'profile':12s} {'missed':>6s} {'detected model/formula':>23s} "
+          f"{'lead s model/formula':>21s} {'on time':>7s} {'false alarm model/formula':>26s}")
+    for profile, g in list(runs.groupby("profile")) + [("all", runs)]:
+        missed, ok = g[g["miss"] == 1], g[g["miss"] == 0]
+        det = [missed[c].notna().sum() for c in ("model", "formula")]
+        lead = [missed[c].mean() for c in ("model", "formula")]
+        fa = [ok[c].notna().sum() for c in ("model", "formula")]
+        lead_text = "/".join("-" if np.isnan(x) else f"{x:.0f}" for x in lead)
+        print(f"  {profile:12s} {len(missed):6d} {f'{det[0]}/{det[1]}':>23s} {lead_text:>21s} "
+              f"{len(ok):7d} {f'{fa[0]}/{fa[1]}':>26s}")
+
+
 def report(data, column):
     """Print sample accuracy per profile, counting every run equally."""
     prob = held_out_predictions(data, column)
@@ -150,6 +194,7 @@ def report(data, column):
         score = "n/a" if g["model"].isna().any() else f"{g['model'].mean():.3f}"
         print(f"  {profile:12s} {len(g):4d} {int(g['miss'].sum()):6d} {score:>7s} "
               f"{g['formula'].mean():8.3f} {majority:9.3f}")
+    print_run_level(run_level(data, prob), f"Leave one {column} out")
 
 
 def main():

@@ -14,12 +14,19 @@ export function setActivePath(path) {
   activePath = path;
 }
 
-const task = { total: 0, confirmed: 0, deadlineMs: 0, priorityTotal: 0, priorityConfirmed: 0 };
+const task = {
+  total: 0, confirmed: 0, deadlineMs: 0, priorityTotal: 0, priorityConfirmed: 0,
+  headTotal: 0, headConfirmed: 0, priorityFirst: false,
+};
 
-export function setTask(total, deadlineMs, priorityTotal) {
+// headTotal: bytes before the priority range, sent before it in file order.
+export function setTask(total, deadlineMs, priorityTotal, headTotal = 0) {
   task.total = total;
   task.priorityTotal = priorityTotal;
   task.priorityConfirmed = 0;
+  task.headTotal = headTotal;
+  task.headConfirmed = 0;
+  task.priorityFirst = false;
   task.deadlineMs = deadlineMs;
   task.confirmed = 0;
   latencies.length = 0;
@@ -27,10 +34,24 @@ export function setTask(total, deadlineMs, priorityTotal) {
   speedSamples = [];
 }
 
-// bytes: confirmed in the whole file. priorityBytes: confirmed in the priority part.
-export function setConfirmed(bytes, priorityBytes) {
+// bytes: confirmed in the whole file. priorityBytes / headBytes: confirmed in those parts.
+export function setConfirmed(bytes, priorityBytes, headBytes = 0) {
   task.confirmed = bytes;
   task.priorityConfirmed = priorityBytes;
+  task.headConfirmed = headBytes;
+}
+
+// Called when the priority part is sent before the rest of the head part.
+export function setPriorityFirst() {
+  task.priorityFirst = true;
+}
+
+// Bytes that still go out before the priority part is complete, in the current order.
+function priorityAheadBytes() {
+  const priorityLeft = Math.max(0, task.priorityTotal - task.priorityConfirmed);
+  if (priorityLeft === 0) return 0;
+  const headLeft = task.priorityFirst ? 0 : Math.max(0, task.headTotal - task.headConfirmed);
+  return priorityLeft + headLeft;
 }
 
 function push(list, value) {
@@ -89,6 +110,7 @@ export function buildMetrics(path = activePath) {
     remaining_bytes: Math.max(0, task.total - task.confirmed),
     confirmed_bytes: task.confirmed,
     priority_remaining_bytes: Math.max(0, task.priorityTotal - task.priorityConfirmed),
+    priority_ahead_bytes: priorityAheadBytes(),
     deadline_s: Math.max(0, (task.deadlineMs - now) / 1000),
     path,
   };

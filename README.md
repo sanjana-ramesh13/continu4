@@ -49,8 +49,9 @@ continu4/
 │   ├── seed_toxiproxy.py  # Create path A and path B and apply a network profile
 │   ├── sudden_drop.py     # Drop the bandwidth after a fixed number of seconds
 │   ├── drop_on_start.py   # Drop the bandwidth N seconds after a run starts
+│   ├── training_session.py # Guided recording of the model's training runs
 │   └── e2e_check.py       # Check one finished run end to end
-├── model/                 # Risk model (LightGBM): train.py and model.txt
+├── model/                 # Risk model (LightGBM): features.py, train.py, model.txt
 ├── uploads/               # tusd storage (created at runtime)
 └── data/runs/             # One CSV per run, summary.csv and actions.csv
 ```
@@ -114,12 +115,23 @@ Policies:
 - `rules_model`: acts on the trained model's risk state
 
 ### 6. Train the model
+Record the training runs first. The script sets the network for each run, tells you the
+run name and deadline to type, and restores full speed at the deadline:
+```bash
+cd scripts
+python training_session.py --list   # the plan and what is recorded
+python training_session.py          # record the next runs; Ctrl+C stops, run again to continue
+```
+Then evaluate and save:
 ```bash
 pip install -r model/requirements.txt
 python model/train.py            # evaluate only; model.txt is not changed
 python model/train.py --save     # train on all usable runs and replace model.txt
 ```
 Runs named `drop20_*` are kept for the policy comparison and never used for training.
+The features (model/features.py) are shared with the server. "Leave one profile out" in the
+output is the test for a network the model was not trained on; the `lossy` profile is
+recorded only for that test.
 
 ### 7. Check a run end to end
 After a run has finished (the page says it is recorded):
