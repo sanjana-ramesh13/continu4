@@ -1,7 +1,7 @@
 """Seed Toxiproxy with the two paths and apply one network profile to both.
 
 Usage:
-    python scripts/seed_toxiproxy.py [steady|degrading|sudden_drop|noisy]
+    python scripts/seed_toxiproxy.py [steady|degrading|sudden_drop|noisy|lossy]
 
 Defaults to steady. Existing proxies are deleted first, so each run starts clean.
 All network behaviour is emulated with Toxiproxy (version 2.1.4).
@@ -27,6 +27,8 @@ PROFILES = {
     "degrading":   {"latency": 100, "jitter": 40,  "rate": 58, "loss_pct": 2},
     "sudden_drop": {"latency": 20,  "jitter": 5,   "rate": 625, "loss_pct": 0},
     "noisy":       {"latency": 50,  "jitter": 120, "rate": 80, "loss_pct": 5},
+    # Same as the lossy network in training_session.py.
+    "lossy":       {"latency": 70,  "jitter": 15,  "rate": 400, "loss_pct": 4},
 }
 
 

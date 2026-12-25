@@ -2,6 +2,7 @@ import csv
 import hashlib
 import json
 import logging
+import sys
 from pathlib import Path
 from typing import List, Optional
 
@@ -22,12 +23,12 @@ RUNS_DIR = ROOT_DIR / "data" / "runs"
 SUMMARY_PATH = RUNS_DIR / "summary.csv"
 ACTIONS_PATH = RUNS_DIR / "actions.csv"
 MODEL_PATH = ROOT_DIR / "model" / "model.txt"
-MODEL_FEATURES = ["latency_ms", "jitter_ms", "loss_pct", "speed_bps",
-                  "remaining_bytes", "confirmed_bytes", "deadline_s"]
+sys.path.insert(0, str(ROOT_DIR / "model"))
+from features import HISTORY, latest_features  # noqa: E402  shared with model/train.py
 METRIC_COLUMNS = [
     "run", "profile", "policy", "t", "latency_ms", "jitter_ms", "loss_pct", "speed_bps",
     "remaining_bytes", "confirmed_bytes", "deadline_s", "path", "p_miss", "state",
-    "priority_remaining_bytes", "model_p_miss", "model_state",
+    "priority_remaining_bytes", "model_p_miss", "model_state", "priority_ahead_bytes",
 ]
 
 SUMMARY_COLUMNS = ["run", "profile", "priority_on_time", "priority_bytes_on_time", "policy",
@@ -51,6 +52,8 @@ app.add_middleware(
 )
 
 CURRENT_RUN = {"name": None, "profile": None, "policy": None}
+# Recent samples of the current run: the model's features look back over them.
+RUN_HISTORY: List[dict] = []
 
 
 class Metrics(BaseModel):
@@ -65,6 +68,8 @@ class Metrics(BaseModel):
     path: str
     # Optional, so a page loaded before this field existed still works.
     priority_remaining_bytes: Optional[float] = None
+    # Bytes that still go out before the priority part is complete, in the current order.
+    priority_ahead_bytes: Optional[float] = None
 
 
 class Risk(BaseModel):
@@ -181,10 +186,17 @@ async def init_db():
 
 
 def model_risk(m: Metrics) -> Optional[Risk]:
-    """Risk from the trained model: p_miss >= 0.5 is reported as 'lost'. None without a model."""
+    """Risk from the trained model: p_miss >= 0.5 is reported as 'lost'. None without a model.
+    Features use the run's recent samples, ending with m."""
     if MODEL is None:
         return None
-    x = np.array([[getattr(m, f) for f in MODEL_FEATURES]], dtype=float)
+    sample = m.model_dump()
+    if RUN_HISTORY and RUN_HISTORY[-1]["t"] == m.t:
+        history = RUN_HISTORY
+    else:
+        history = RUN_HISTORY + [sample]
+    row = latest_features(history)
+    x = np.array([[float(row[f]) for f in MODEL.feature_name()]], dtype=float)
     p = float(MODEL.predict(x)[0])
     state = "lost" if p >= 0.5 else "on_track"
     return Risk(p_miss=p, state=state, reason=f"model: priority miss probability {p:.2f}")
@@ -194,6 +206,8 @@ def model_risk(m: Metrics) -> Optional[Risk]:
 async def post_metrics(m: Metrics):
     risk = compute_risk(m)
     if CURRENT_RUN["name"]:
+        RUN_HISTORY.append(m.model_dump())
+        del RUN_HISTORY[:-HISTORY]
         # Recorded for every policy, so the model can be compared on all runs.
         model = model_risk(m)
         append_csv(
@@ -217,6 +231,7 @@ async def post_metrics(m: Metrics):
                 "priority_remaining_bytes": m.priority_remaining_bytes,
                 "model_p_miss": model.p_miss if model else None,
                 "model_state": model.state if model else None,
+                "priority_ahead_bytes": m.priority_ahead_bytes,
             },
         )
     return risk
@@ -253,6 +268,7 @@ async def run_start(r: RunStart):
     CURRENT_RUN["name"] = r.name
     CURRENT_RUN["profile"] = r.profile
     CURRENT_RUN["policy"] = r.policy
+    RUN_HISTORY.clear()
     return {"ok": True, "file": f"{r.name}.csv"}
 
 
@@ -276,6 +292,7 @@ async def run_stop(s: RunStop):
     CURRENT_RUN["name"] = None
     CURRENT_RUN["profile"] = None
     CURRENT_RUN["policy"] = None
+    RUN_HISTORY.clear()
     return {"ok": True}
 
 

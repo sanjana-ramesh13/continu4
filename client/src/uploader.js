@@ -6,7 +6,7 @@
 // part arrived before the deadline.
 import {Upload} from 'tus-js-client';
 import {CHUNK_SIZE, computeChunkHash} from './utils.js';
-import {setTask, setConfirmed, setActivePath} from './metrics.js';
+import {setTask, setConfirmed, setActivePath, setPriorityFirst} from './metrics.js';
 import {getRiskState, getPolicy, setPolicy} from './risk.js';
 
 const API = 'http://localhost:8000';
@@ -328,7 +328,7 @@ export async function startUpload(file, priority, deadlineMs, prStartPct, prEndP
     deadline_epoch_ms: deadlineMs,
   };
 
-  setTask(size, deadlineMs, priorityBytes);
+  setTask(size, deadlineMs, priorityBytes, start);
   setConfirmed(0, 0);
 
   let priorityDoneAt = null;
@@ -347,13 +347,15 @@ export async function startUpload(file, priority, deadlineMs, prStartPct, prEndP
     const { index, reason } = pickNext(pending);
     const p = pending.splice(index, 1)[0];
     const isPriority = p.label === 'priority';
+    if (isPriority) setPriorityFirst(); // any head bytes left now go after it
     console.log(`Next part: ${p.label} (${reason})`);
 
     const result = await uploadPart(
       p.blob, metadata, p.label, p.fileOffset,
       sent => {
         sentBytes[p.label] = sent;
-        setConfirmed(Object.values(sentBytes).reduce((sum, n) => sum + n, 0), sentBytes.priority || 0);
+        setConfirmed(Object.values(sentBytes).reduce((sum, n) => sum + n, 0),
+          sentBytes.priority || 0, sentBytes.head || 0);
         // Bytes of the priority part confirmed while still before the deadline.
         if (isPriority && Date.now() <= deadlineMs) {
           priorityBytesOnTime = Math.max(priorityBytesOnTime, sent);

@@ -22,13 +22,18 @@ and must be labelled that way in any output or report.
   "remaining_bytes": number,
   "confirmed_bytes": number,
   "priority_remaining_bytes": number,
+  "priority_ahead_bytes": number (optional),
   "deadline_s": number,
   "path": "A" | "B" }
 
 `loss_pct` is estimated from failed or retried requests, not measured.
 `speed_bps` is in **bytes** per second (not bits), from confirmed upload progress.
 `priority_remaining_bytes` is the part of `remaining_bytes` that belongs to the priority range.
-It is recorded for training labels; the risk formula and the model do not use it yet.
+It is recorded for training labels; the risk formula does not use it.
+`priority_ahead_bytes` is the number of bytes that still go out before the priority part is
+complete, in the order the uploader is using now: the rest of the head part plus the rest of
+the priority part in file order, or only the rest of the priority part once it was moved first.
+The model's features use it. Recordings without it assume file order and a 40-60% range.
 
 Example:
 {"t":1732178400000,"latency_ms":87,"jitter_ms":12,"loss_pct":3,"speed_bps":1540000,
@@ -78,7 +83,7 @@ Example:
   "deadline_epoch_ms": number }
 
 ## Network profile (Toxiproxy scenario)
-{ "name": "steady" | "degrading" | "sudden_drop" | "noisy",
+{ "name": "steady" | "degrading" | "sudden_drop" | "noisy" | "lossy",
   "latency_ms": number (>= 0),
   "jitter_ms": number (>= 0),
   "loss_pct": number (0 to 100, approximated via Toxiproxy resets),
@@ -91,6 +96,7 @@ Example:
 | degrading   | Latency and loss climb linearly over duration_s. |
 | sudden_drop | Stable for about 60% of duration_s, then bandwidth drops sharply. |
 | noisy       | High jitter and intermittent loss spikes throughout. |
+| lossy       | Moderate latency and bandwidth with frequent stalled connections. Used only to test the model on a network it was not trained on. |
 
 ## Endpoints (FastAPI)
 tusd handles all upload traffic on its own port. FastAPI never proxies uploads.
@@ -110,11 +116,12 @@ The names `summary` and `actions` are reserved and cannot be used as run names.
 `<run>.csv`, one row per metrics sample:
 run, profile, policy, t, latency_ms, jitter_ms, loss_pct, speed_bps, remaining_bytes,
 confirmed_bytes, deadline_s, path, p_miss, state, priority_remaining_bytes,
-model_p_miss, model_state
+model_p_miss, model_state, priority_ahead_bytes
 
 - `p_miss` and `state` come from the formula, under every policy.
 - `model_p_miss` and `model_state` come from the trained model, under every policy
   (empty if no model is loaded). Under `rules_model` these are the values the client acts on.
+  The model's features (model/features.py) use the run's last 30 samples, kept by the server.
 
 `summary.csv`, one row per finished run:
 run, profile, priority_on_time, priority_bytes_on_time, policy, model_version
