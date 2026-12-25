@@ -25,10 +25,10 @@
 
 **Open items:**
 - Docker group: needs a logout and login.
-- Speed units: confirm whether speed_bps means bits or bytes.
-- Test values: the checkpoint test used the SHA-256 of an empty string, not a real chunk.
+- Speed units: closed. speed_bps is bytes per second: at a Toxiproxy rate of 625 KB/s the page reports about 585,000. Documented in CONTRACT.md.
+- Test values: closed. Later checkpoints use real chunk hashes, and scripts/e2e_check.py matches them against the file.
 
-## Phase 1 – Browser uploader (in progress)
+## Phase 1 – Browser uploader (passed)
 
 **Working:**
 - Browser upload to http://localhost:1081/files/ through Toxiproxy reaches 100%, and tusd stores the file.
@@ -36,8 +36,8 @@
 - Checkpoints: each chunk posts offset and sha256 to /checkpoints, and the chain links correctly (prev_hash matches the previous hash).
 
 **Open items:**
-- Checkpoint lag: the last checkpoint records offset 4980736 instead of 5000000. The file's SHA-256 matches, so no data is lost. Cause to confirm: the checkpoint is posted before the final chunk is counted. Fix after the resume test.
-- Resume test: not yet run.
+- Checkpoint lag: closed, not a bug. A checkpoint's offset is where its chunk starts, so the last one is one chunk (19,264 bytes here) before the file size. Documented in CONTRACT.md.
+- Resume test: closed, passed (see below).
 
 ## Phase 1: Resume test (passed)
 
@@ -80,3 +80,57 @@ Limits:
 - Server record: every switch is queued and retried until the server records it. The switch record arrived after the outage, as type=switch.
 - Integrity: the joined file's SHA-256 matches bigfile.bin.
 - Limit: both paths use the same emulated profile, so the switch demonstrates routing and recovery, not a speed gain.
+
+## Phase 4: Policy comparison (passed)
+
+Scenario: `sudden_drop`, bandwidth on both paths drops from about 585 kB/s to about 64 kB/s
+20 seconds after the first sample (`scripts/drop_on_start.py`). 50,000,000-byte file,
+priority range 40–60% (10,000,000 bytes), deadline 380 s. All results come from an
+emulated network (Toxiproxy).
+
+| Policy      | Runs | Priority on time | Priority bytes on time (avg) | Head paused at (avg) | Priority done at (avg) |
+|-------------|------|------------------|------------------------------|----------------------|------------------------|
+| no_action   | 4    | 0 / 4            | 6.36 MB of 10 MB (64%)       | never                | after the deadline     |
+| rules       | 4    | 4 / 4            | 10 MB (100%)                 | 23.6 s (1 run logged) | 275.6 s               |
+| rules_model | 4    | 4 / 4            | 10 MB (100%)                 | 23.9 s               | 275.3 s                |
+
+Runs: `drop20_no_action_1`–`4`, `drop20_rules_4`–`7`, `drop20_rules_model_4`–`7`.
+`rules_model` runs all used model version `ee5ea48aaa48`.
+
+Findings:
+- Without a policy the priority part never arrives in time: the upload keeps file order,
+  so the priority range is still waiting when the link slows down.
+- Both policies pause the head part 3–5 s after the drop and send the priority part first,
+  which then arrives about 100 s before the deadline.
+- `rules` and `rules_model` behave almost the same in this scenario. The model reacts as fast
+  as the formula, but is not better. No run needed a path switch.
+
+Left out of the comparison (different network, so not comparable):
+- `drop20_rules_model_2`, `_3`: the drop came at about 60 s, not 20 s.
+- `drop20_rules_1`: no drop and a 578 s deadline.
+- `drop20_rules_3`, `drop20_rules_model_1`: aborted, no complete summary row.
+
+Recording: from `drop20_rules_model_4` on, every action is stored in `data/runs/actions.csv`,
+and each sample also stores the model's risk (`model_p_miss`, `model_state`). Earlier `rules`
+runs have no action log, so only `drop20_rules_7` gives a pause time for `rules`.
+
+Limits and future work:
+- One scenario only (20 s drop). Other drop times and profiles are not compared.
+- The model was trained on `no_action` sudden-drop runs that all missed the deadline, so it
+  has seen no on-time sudden-drop examples.
+- Both paths share the same emulated profile, so a switch cannot gain speed here.
+
+## End-to-end check (passed)
+
+`scripts/e2e_check.py <run> <file>` checks one finished run through the whole system:
+1. Services: FastAPI, Toxiproxy path_a and path_b, tusd through both paths.
+2. Run records: the run CSV with model columns, one summary row with a model version, the run's actions.
+3. Stored file: the joined upload made after the run started has the same SHA-256 as the original.
+4. Checkpoints: the hash chain is intact, and the newest checkpoints match the file's chunks and cover every byte.
+
+Result on `drop20_rules_model_7` with bigfile.bin: 17 of 17 checks passed. The joined file's
+SHA-256 matches, and 339 checkpoints cover all 50,000,000 bytes.
+Negative checks: the wrong file and an unknown run name both fail, as they should.
+
+Note: the run CSV stops at the deadline, but the upload goes on at the dropped speed.
+In the 20 s drop scenario the joined file is ready about 16 minutes after the start.

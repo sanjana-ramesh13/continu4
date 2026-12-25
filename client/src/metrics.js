@@ -1,19 +1,36 @@
 // metrics.js: builds the CONTRACT Metrics object once per second.
+// Measurements are cleared whenever a new task starts, so one run cannot
+// leak samples into the next. Speed is never reported as negative.
 
 const WINDOW = 10;
 const latencies = [];
 const outcomes = [];
-const speedSamples = [];
+let speedSamples = [];
 
-const task = { total: 0, confirmed: 0, deadlineMs: 0 };
+// The path the upload is using now, "A" or "B". The uploader updates it.
+let activePath = 'A';
 
-export function setTask(total, deadlineMs) {
-  task.total = total;
-  task.deadlineMs = deadlineMs;
+export function setActivePath(path) {
+  activePath = path;
 }
 
-export function setConfirmed(bytes) {
+const task = { total: 0, confirmed: 0, deadlineMs: 0, priorityTotal: 0, priorityConfirmed: 0 };
+
+export function setTask(total, deadlineMs, priorityTotal) {
+  task.total = total;
+  task.priorityTotal = priorityTotal;
+  task.priorityConfirmed = 0;
+  task.deadlineMs = deadlineMs;
+  task.confirmed = 0;
+  latencies.length = 0;
+  outcomes.length = 0;
+  speedSamples = [];
+}
+
+// bytes: confirmed in the whole file. priorityBytes: confirmed in the priority part.
+export function setConfirmed(bytes, priorityBytes) {
   task.confirmed = bytes;
+  task.priorityConfirmed = priorityBytes;
 }
 
 function push(list, value) {
@@ -55,11 +72,12 @@ function speedBps() {
   while (speedSamples.length > 1 && now - speedSamples[0][0] > 5000) speedSamples.shift();
   const [t0, b0] = speedSamples[0];
   const dt = (now - t0) / 1000;
-  return dt > 0 ? (task.confirmed - b0) / dt : 0;
+  const bps = dt > 0 ? (task.confirmed - b0) / dt : 0;
+  return Math.max(0, bps);
 }
 
 // Builds one Metrics object, matching CONTRACT.md.
-export function buildMetrics(path = 'A') {
+export function buildMetrics(path = activePath) {
   const latency = latencies.length ? latencies[latencies.length - 1] : 0;
   const now = Date.now();
   return {
@@ -70,6 +88,7 @@ export function buildMetrics(path = 'A') {
     speed_bps: speedBps(),
     remaining_bytes: Math.max(0, task.total - task.confirmed),
     confirmed_bytes: task.confirmed,
+    priority_remaining_bytes: Math.max(0, task.priorityTotal - task.priorityConfirmed),
     deadline_s: Math.max(0, (task.deadlineMs - now) / 1000),
     path,
   };

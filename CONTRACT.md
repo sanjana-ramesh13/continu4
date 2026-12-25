@@ -21,14 +21,18 @@ and must be labelled that way in any output or report.
   "speed_bps": number,
   "remaining_bytes": number,
   "confirmed_bytes": number,
+  "priority_remaining_bytes": number,
   "deadline_s": number,
   "path": "A" | "B" }
 
 `loss_pct` is estimated from failed or retried requests, not measured.
+`speed_bps` is in **bytes** per second (not bits), from confirmed upload progress.
+`priority_remaining_bytes` is the part of `remaining_bytes` that belongs to the priority range.
+It is recorded for training labels; the risk formula and the model do not use it yet.
 
 Example:
 {"t":1732178400000,"latency_ms":87,"jitter_ms":12,"loss_pct":3,"speed_bps":1540000,
- "remaining_bytes":4820000,"confirmed_bytes":1180000,"deadline_s":142.5,"path":"A"}
+ "remaining_bytes":4820000,"confirmed_bytes":1180000,"priority_remaining_bytes":964000,"deadline_s":142.5,"path":"A"}
 
 ## Risk (returned by POST /metrics)
 { "p_miss": number (0 to 1),
@@ -41,7 +45,12 @@ Example:
 ## Action (sent to POST /actions)
 { "type": "reorder" | "checkpoint" | "split" | "preview" | "switch",
   "detail": string,
-  "t": number }
+  "t": number,
+  "run": string (optional) }
+
+`run` names the run the action belongs to. A queued action can reach the server after
+its run has stopped, so the client sends the name. Without it the server uses the run
+that is active, or an empty string.
 
 Example:
 {"type":"switch","detail":"Moved to path B after loss exceeded 5%.","t":1732178402000}
@@ -54,6 +63,10 @@ Example:
   "hash": string }
 
 `hash` = SHA-256 of the canonical JSON of `{seq, offset, sha256, prev_hash}`.
+
+`offset` is the file position where the chunk **starts**, and `sha256` is the hash of that chunk
+(256 KiB, or less at the end of a part). So the last checkpoint of a file has an offset one
+chunk before the file size. The chain is shared by all runs; it is never reset.
 
 Example:
 {"seq":0,"offset":1180000,"sha256":"<64 hex chars>","prev_hash":"0000000000000000000000000000000000000000000000000000000000000000","hash":"<64 hex chars>"}
@@ -89,6 +102,31 @@ tusd handles all upload traffic on its own port. FastAPI never proxies uploads.
 | GET    | /checkpoints | none                 | Checkpoint[]     | Return the full checkpoint chain. |
 | POST   | /checkpoints | {"offset", "sha256"} | Checkpoint       | Append a checkpoint; server sets seq, prev_hash, hash. |
 | GET    | /health      | none                 | {"status": "ok"} | Liveness check. |
+
+## Run records (data/runs/)
+Written by the server while a run is active (between POST /run/start and POST /run/stop).
+The names `summary` and `actions` are reserved and cannot be used as run names.
+
+`<run>.csv`, one row per metrics sample:
+run, profile, policy, t, latency_ms, jitter_ms, loss_pct, speed_bps, remaining_bytes,
+confirmed_bytes, deadline_s, path, p_miss, state, priority_remaining_bytes,
+model_p_miss, model_state
+
+- `p_miss` and `state` come from the formula, under every policy.
+- `model_p_miss` and `model_state` come from the trained model, under every policy
+  (empty if no model is loaded). Under `rules_model` these are the values the client acts on.
+
+`summary.csv`, one row per finished run:
+run, profile, priority_on_time, priority_bytes_on_time, policy, model_version
+
+- `model_version` is the first 12 hex characters of the SHA-256 of model/model.txt,
+  read at server start (empty if no model is loaded).
+
+`actions.csv`, one row per action received on POST /actions:
+run, t, type, detail
+
+Older files keep the columns they were written with. When a column is added,
+summary.csv gains it at the end and older rows leave it empty.
 
 ## Server rules
 - POST /checkpoints: the server sets `seq` (previous seq + 1, starting at 0),
