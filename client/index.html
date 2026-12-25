@@ -7,59 +7,167 @@
   <link rel="stylesheet" href="./css/style.css">
 </head>
 <body>
-  <div class="card">
-    <h1>Upload File</h1>
-
-    <div class="row">
-      <input type="file" id="fileInput">
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">C4</span>
+      <span class="title">CONTINU4</span>
     </div>
-
-    <div class="row">
-      <label for="prioritySelect">Priority</label>
-      <select id="prioritySelect">
-        <option value="normal">Normal</option>
-        <option value="priority">Priority</option>
-      </select>
-
-      <label for="deadlineSeconds">Deadline (seconds from Start)</label>
-      <input type="number" id="deadlineSeconds" min="1" placeholder="for example 380">
+    <div class="topbar-right">
+      <a class="mode-link" id="modeLink" href="?lab">Lab mode</a>
+      <span class="note" title="All network behaviour is emulated with Toxiproxy">Emulated network</span>
+      <span class="server" id="serverStatus"><span class="dot"></span><span class="label">Server: checking</span></span>
     </div>
+  </header>
 
-    <div class="row">
-      <label for="prStart">Priority from (%)</label>
-      <input type="number" id="prStart" min="0" max="100" value="40">
-      <label for="prEnd">to (%)</label>
-      <input type="number" id="prEnd" min="0" max="100" value="60">
-    </div>
+  <main class="page">
+    <!-- Progress: shown once a run starts -->
+    <section class="card" id="progressCard" hidden>
+      <div class="progress-head">
+        <div>
+          <h1 id="runTitle">Run</h1>
+          <p class="lead" id="runSub"></p>
+        </div>
+        <span class="badge state-idle" id="riskBadge">idle</span>
+      </div>
 
-    <div class="row">
-      <label for="policySelect">Policy</label>
-      <select id="policySelect">
-        <option value="no_action">no_action</option>
-        <option value="rules" selected>rules</option>
-        <option value="rules_model">rules_model</option>
-      </select>
-    </div>
+      <div class="status-line">
+        <span id="deadlineText"></span>
+        <span class="hint" id="elapsedText"></span>
+      </div>
+      <div class="bar"><div class="bar-fill deadline-fill" id="deadlineBar"></div></div>
 
-    <div class="row">
-      <label for="runName">Run name</label>
-      <input type="text" id="runName" value="run_1">
-      <label for="profileSelect">Network profile</label>
-      <select id="profileSelect">
-        <option value="steady">steady</option>
-        <option value="degrading">degrading</option>
-        <option value="sudden_drop">sudden_drop</option>
-        <option value="noisy">noisy</option>
-        <option value="lossy">lossy</option>
-      </select>
-    </div>
+      <div class="parts-title">
+        <span class="field-label">Parts</span>
+        <span class="hint" id="totalText"></span>
+      </div>
+      <div class="parts" id="partsBar"></div>
+      <div class="parts-legend" id="partsLegend"></div>
 
-    <div class="row">
-      <button id="startBtn">Start Upload</button>
-    </div>
+      <div class="result" id="resultBanner" hidden></div>
 
-    <div id="riskDisplay"></div>
-  </div>
+      <div class="netline">
+        <span><span class="hint">Speed</span> <b id="speedValue">–</b></span>
+        <span><span class="hint">Latency</span> <b id="latencyValue">–</b></span>
+        <span><span class="hint">Loss</span> <b id="lossValue">–</b></span>
+        <span><span class="hint">Path</span> <b id="pathPill">A</b></span>
+      </div>
+
+      <details class="section details" id="detailsSection">
+        <summary><span>Details</span></summary>
+        <div class="section-body">
+          <div class="detail-row">
+            <span class="hint">Risk of missing the deadline</span>
+            <b id="pmissValue">–</b>
+          </div>
+          <div class="bar thin"><div class="bar-fill" id="pmissBar"></div></div>
+          <p class="hint reason" id="riskReason"></p>
+          <div class="detail-row">
+            <span class="hint">Policy</span><b id="policyValue">–</b>
+            <span class="hint">Jitter</span><b id="jitterValue">–</b>
+          </div>
+
+          <span class="field-label">Speed, last 60 s</span>
+          <svg class="spark" id="speedSpark" viewBox="0 0 300 60" preserveAspectRatio="none" aria-label="Speed over the last 60 seconds">
+            <polyline id="speedLine" points=""></polyline>
+          </svg>
+
+          <span class="field-label">Activity</span>
+          <ol class="log" id="activityLog"></ol>
+        </div>
+      </details>
+    </section>
+    <!-- Setup -->
+    <section class="card" id="setupCard">
+      <h1>Upload a file</h1>
+      <p class="lead">Choose a file and a deadline. If the network gets worse, the important part of the file is sent first.</p>
+
+      <div class="field">
+        <span class="field-label">File</span>
+        <label class="file-drop" for="fileInput" id="fileDrop">
+          <input type="file" id="fileInput">
+          <span id="fileLabel">Choose a file or drop it here</span>
+        </label>
+        <span class="help">Any file. Part of it is marked as important (by default the middle 20 %) and gets protected.</span>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="deadlineSeconds">Deadline (seconds from Start)</label>
+        <div class="inline">
+          <input type="number" id="deadlineSeconds" min="1" placeholder="e.g. 380" class="short">
+          <span class="hint" id="deadlineInfo"></span>
+        </div>
+        <span class="help">By when the important part must have arrived, counted from the moment you press Start.</span>
+      </div>
+
+      <details class="section lab-only" id="experimentSection" open>
+        <summary>
+          <span>Experiment settings</span>
+          <span class="section-values" id="experimentValues"></span>
+        </summary>
+        <div class="section-body">
+          <p class="help section-intro">For recording test runs. Each run is saved under its run name in data/runs/.</p>
+          <div class="field">
+            <span class="field-label">Policy: who decides what to send first</span>
+            <div class="segmented" role="radiogroup" aria-label="Policy">
+              <label><input type="radio" name="policy" value="no_action"><span>no_action</span></label>
+              <label><input type="radio" name="policy" value="rules" checked><span>rules</span></label>
+              <label><input type="radio" name="policy" value="rules_model"><span>rules_model</span></label>
+            </div>
+            <span class="help" id="policyHelp"></span>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label class="field-label" for="runName">Run name</label>
+              <input type="text" id="runName" value="run_1" spellcheck="false" autocomplete="off">
+              <span class="help">A new name for the results. Counts up after each run.</span>
+            </div>
+            <div class="field">
+              <label class="field-label" for="profileSelect">Network profile</label>
+              <select id="profileSelect">
+                <option value="steady">steady</option>
+                <option value="degrading">degrading</option>
+                <option value="sudden_drop">sudden_drop</option>
+                <option value="noisy">noisy</option>
+                <option value="lossy">lossy</option>
+              </select>
+              <span class="help" id="profileHelp"></span>
+            </div>
+          </div>
+        </div>
+      </details>
+
+      <details class="section" id="advancedSection">
+        <summary>
+          <span>Advanced</span>
+          <span class="section-values" id="advancedValues"></span>
+        </summary>
+        <div class="section-body">
+          <div class="field">
+            <span class="field-label">Important part of the file (%)</span>
+            <span class="help">The part that must arrive before the deadline. 40 to 60 means the middle 20 % of the file.</span>
+            <div class="inline">
+              <input type="number" id="prStart" min="0" max="100" value="40" class="tiny" aria-label="From (%)">
+              <span class="hint">to</span>
+              <input type="number" id="prEnd" min="0" max="100" value="60" class="tiny" aria-label="To (%)">
+              <span class="hint" id="rangeInfo"></span>
+            </div>
+          </div>
+          <div class="field">
+            <label class="field-label" for="prioritySelect">Upload priority</label>
+            <select id="prioritySelect" class="short">
+              <option value="normal">Normal</option>
+              <option value="priority">Priority</option>
+            </select>
+            <span class="help">Only stored with the upload as information. It does not change the order.</span>
+          </div>
+        </div>
+      </details>
+
+      <div class="form-error" id="formError" role="alert" hidden></div>
+      <button id="startBtn" class="primary">Start upload</button>
+    </section>
+
+  </main>
 
   <script type="module" src="./src/uploader.js"></script>
   <script type="module">

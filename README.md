@@ -93,6 +93,12 @@ npm run dev
 ```
 Open http://localhost:5173. The server only accepts requests from this address.
 
+The page has two modes:
+- **User mode** (http://localhost:5173): file, deadline and Start only. The policy is
+  `rules`, and each run is saved as `user_<date>_<time>` with profile `user`.
+- **Lab mode** (http://localhost:5173/?lab): also policy, run name and network profile,
+  for recording experiments. Use lab mode for every run in steps 5 and 6.
+
 ### 5. Record a run
 1. In a second terminal, prepare the network. For the policy comparison
    (bandwidth drops 20 seconds after the first sample):
@@ -100,7 +106,7 @@ Open http://localhost:5173. The server only accepts requests from this address.
    cd scripts
    python drop_on_start.py        # optional: seconds before the drop, default 20
    ```
-2. On the page, choose the file, deadline, priority range, policy, a new run
+2. On the page in lab mode (`/?lab`), choose the file, deadline, priority range, policy, a new run
    name and the profile label, then click Start when the script prints `READY`.
 3. When the run stops, the server has written:
    - `data/runs/<run>.csv`: one row per second (metrics, formula risk, model risk)
@@ -108,6 +114,14 @@ Open http://localhost:5173. The server only accepts requests from this address.
    - rows in `data/runs/actions.csv`: every reorder or switch the policy made
 
 Run names must be new. The server refuses a name that is already used.
+Check the summary line above the Start button: it shows exactly the run name, profile,
+policy and deadline that will be recorded. The page remembers the last setup, and after
+a recorded run it counts the run name up (`steady_3` becomes `steady_4`).
+
+While a run is going, the page shows the risk state and p_miss, a deadline countdown,
+the progress of each part (head, priority, tail, and whether a part is paused), the
+network (speed, latency, jitter, loss, path A or B) and every action the policy takes.
+At the end it shows whether the priority part arrived on time.
 
 Policies:
 - `no_action`: file order, path A only, no intervention (the baseline)
