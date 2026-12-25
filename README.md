@@ -2,9 +2,9 @@
 
 Deadline-aware cloud upload system. Monitors network conditions in real time,
 predicts whether priority data will miss its deadline, and takes protective
-action — reordering, chunking, compressing, and switching network paths —
-before failure happens. Progress is resumable via the tus protocol, and every
-state change is recorded in a hash-chained checkpoint log.
+action (sending the priority part first and switching network paths) before
+failure happens. Progress is resumable via the tus protocol, and every
+checkpoint is recorded in a hash-chained log.
 
 > All network behaviour is **emulated** with Toxiproxy. Results must be
 > labelled as emulated in every output or report.
@@ -13,24 +13,25 @@ state change is recorded in a hash-chained checkpoint log.
 
 ```
 ┌────────────────────────────────────────────────────────────┐
-│  Browser client  (plain JS, Chart.js, tus-js-client)       │
-│  File picker · chunked upload · live metrics dashboard      │
+│  Browser client  (plain JS, tus-js-client, Vite)           │
+│  File picker · head/priority/tail parts · live risk display │
 └────────┬──────────────────────────────┬────────────────────┘
-         │  tus upload (PATCH/HEAD)     │  metrics / actions
-         │  via :1081 (Toxiproxy)       │  (JSON over HTTP)
+         │  tus upload (PATCH/HEAD)     │  metrics / actions / runs
+         │  path A :1081, path B :1082  │  (JSON over HTTP)
          │  never directly to :1080     │
          ▼                              ▼
-┌─────────────────┐           ┌──────────────────────┐
-│  Toxiproxy :1081 │           │  FastAPI (uvicorn)    │
-│  (fault inject)  │           │  /metrics → Risk      │
-│                  │           │  /actions             │
-└────────┬─────────┘           │  /checkpoints (SQLite)│
-         │                     │  /health              │
-         ▼                     └──────────────────────┘
-┌─────────────────┐
-│  tusd :1080      │
-│  (tus server)    │
-│  uploads/ store  │
+┌──────────────────┐          ┌───────────────────────┐
+│  Toxiproxy        │          │  FastAPI (uvicorn)    │
+│  path_a :1081     │          │  /metrics → Risk      │
+│  path_b :1082     │          │  /predict (model)     │
+│  (fault inject)   │          │  /actions             │
+└────────┬─────────┘          │  /run/start, /run/stop│
+         │                     │  /checkpoints (SQLite)│
+         ▼                     │  /health              │
+┌─────────────────┐           └──────────┬────────────┘
+│  tusd :1080      │                      │
+│  (tus server)    │                      ▼
+│  uploads/ store  │           data/runs/  (CSV records)
 └─────────────────┘
 ```
 
@@ -38,47 +39,95 @@ state change is recorded in a hash-chained checkpoint log.
 
 ```
 continu4/
-├── CONTRACT.md           # Data format contract (single source of truth)
-├── README.md             # This file
-├── client/               # Browser client (HTML/JS/CSS)
-│   └── package.json
-├── server/               # FastAPI app + checkpoint store
-│   └── requirements.txt
-├── scripts/              # Setup and utility scripts
-│   └── seed_toxiproxy.py # Create proxies and network profiles
-├── model/                # Risk prediction (LightGBM + scikit-learn)
-│   └── requirements.txt
-├── uploads/              # tusd storage (created at runtime)
-├── data/                 # Training data from emulator runs
-└── eval/                 # Evaluation scripts and results
+├── CONTRACT.md            # Data format contract (single source of truth)
+├── PROGRESS.md            # Phase log, test results and the policy comparison
+├── README.md              # This file
+├── client/                # Browser client (HTML/JS/CSS, Vite)
+│   └── src/               # uploader.js, risk.js, metrics.js, utils.js
+├── server/                # FastAPI app: risk, model, run records, checkpoints
+├── scripts/
+│   ├── seed_toxiproxy.py  # Create path A and path B and apply a network profile
+│   ├── sudden_drop.py     # Drop the bandwidth after a fixed number of seconds
+│   └── drop_on_start.py   # Drop the bandwidth N seconds after a run starts
+├── model/                 # Risk model (LightGBM): train.py and model.txt
+├── uploads/               # tusd storage (created at runtime)
+└── data/runs/             # One CSV per run, summary.csv and actions.csv
 ```
 
 ## Running locally (Fedora)
 
 ### 1. Start tusd and Toxiproxy
-See the Phase 0 setup. Both containers run with host networking:
+See the Phase 0 setup in PROGRESS.md. Both containers run with host networking:
 - tusd: http://localhost:1080/files/
 - Toxiproxy API: http://localhost:8474
-- Toxiproxy proxy "tusd" (the path the browser uses): http://localhost:1081
 
-### 2. Create the network profiles
-The script creates the Toxiproxy proxy and applies the four named profiles (steady, degrading, sudden_drop, noisy). tusd and Toxiproxy must already be running.
+### 2. Create the network paths and profiles
+The script creates two proxies to tusd, path A (http://localhost:1081) and
+path B (http://localhost:1082), and applies one network profile to both:
+steady (the default), degrading, sudden_drop or noisy. tusd and Toxiproxy must
+already be running.
 ```bash
-python scripts/seed_toxiproxy.py
+python scripts/seed_toxiproxy.py            # steady
+python scripts/seed_toxiproxy.py noisy      # or another profile
 ```
 Toxiproxy keeps proxies in memory. If you restart the Toxiproxy container, run the script again.
 
 ### 3. FastAPI server
+Start it from the `server` folder, because `checkpoints.db` is created in the current folder.
 ```bash
 cd server
 pip install -r requirements.txt
 uvicorn app:app --reload --port 8000
 ```
+Check: `curl http://localhost:8000/health` returns `{"status":"ok"}`.
+
+The server reads `model/model.txt` only at start. After retraining the model, restart it.
 
 ### 4. Browser client
-Not built yet. This section is filled in during Phase 1.
+```bash
+cd client
+npm install
+npm run dev
+```
+Open http://localhost:5173. The server only accepts requests from this address.
+
+### 5. Record a run
+1. In a second terminal, prepare the network. For the policy comparison
+   (bandwidth drops 20 seconds after the first sample):
+   ```bash
+   cd scripts
+   python drop_on_start.py        # optional: seconds before the drop, default 20
+   ```
+2. On the page, choose the file, deadline, priority range, policy, a new run
+   name and the profile label, then click Start when the script prints `READY`.
+3. When the run stops, the server has written:
+   - `data/runs/<run>.csv`: one row per second (metrics, formula risk, model risk)
+   - a row in `data/runs/summary.csv`: whether the priority part arrived on time
+   - rows in `data/runs/actions.csv`: every reorder or switch the policy made
+
+Run names must be new. The server refuses a name that is already used.
+
+Policies:
+- `no_action`: file order, path A only, no intervention (the baseline)
+- `rules`: acts on the formula's risk state
+- `rules_model`: acts on the trained model's risk state
+
+### 6. Train the model
+```bash
+pip install -r model/requirements.txt
+python model/train.py            # evaluate only; model.txt is not changed
+python model/train.py --save     # train on all usable runs and replace model.txt
+```
+Runs named `drop20_*` are kept for the policy comparison and never used for training.
+
+## Results
+
+The policy comparison (20-second sudden drop, emulated network) is in
+[PROGRESS.md](PROGRESS.md), section "Phase 4: Policy comparison". In short:
+without a policy the priority part missed its deadline in 4 of 4 runs; with
+`rules` or `rules_model` it arrived on time in 4 of 4 runs each.
 
 ## Data formats
 
-All data shapes are defined in [CONTRACT.md](CONTRACT.md). Do not change any
-format without approval.
+All data shapes and run records are defined in [CONTRACT.md](CONTRACT.md).
+Do not change any format without approval.
