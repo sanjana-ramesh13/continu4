@@ -97,6 +97,10 @@ emulated network (Toxiproxy).
 Runs: `drop20_no_action_1`–`4`, `drop20_rules_4`–`7`, `drop20_rules_model_4`–`7`.
 `rules_model` runs all used model version `ee5ea48aaa48`.
 
+Later runs on 25 Dec agree: `drop20_no_action_5`, `_6` missed (6.29 MB and 6.55 MB on time), and
+`drop20_rules_model_11`, `_12` (model `ee5ea48aaa48`) were on time, paused 2.1 s and 0.4 s after
+the drop, with the priority part done at 277 s and 275 s.
+
 Findings:
 - Without a policy the priority part never arrives in time: the upload keeps file order,
   so the priority range is still waiting when the link slows down.
@@ -138,7 +142,7 @@ not saved):
 
 The model does well on network profiles it has seen but poorly on a new one (0% on steady when
 steady is left out): it learns to recognise the profile rather than the risk. So it was not
-saved, and the comparison above uses the earlier model.
+saved, and the comparison above uses the earlier model. A new model was trained later, see Phase 5.
 
 Limits and future work:
 - One scenario only (20 s drop). Other drop times and profiles are not compared.
@@ -146,7 +150,76 @@ Limits and future work:
   show how it handles a new kind of network.
 - The current training data has no on-time sudden-drop runs: `train_1`–`7` all missed the
   deadline. Runs with varied deadlines and drop times are needed before a new model is saved.
+  (Done in Phase 5.)
 - Both paths share the same emulated profile, so a switch cannot gain speed here.
+
+## Phase 5: Risk model for a new network (passed on lossy, with limits)
+
+All network behaviour is emulated with Toxiproxy. "New network" means a profile the model has
+not seen in training.
+
+### Features
+`model/features.py` is shared by `train.py` and the server, so live and training features are
+the same (a replay of `train_3` gives a difference of 0.0). The features no longer depend on
+the profile's absolute speed: `need_ratio` (time needed for the priority data ahead / time
+left, log), the same over a 10 s mean speed, speed trend, latency trend, relative jitter, and
+loss. `priority_ahead_bytes` (bytes still to send before the priority part is done) is sent by
+the client.
+
+### Training data
+22 guided `no_action` runs from `scripts/training_session.py`, with deadlines set from a
+calibration run of each profile so that some runs finish and some miss:
+steady 4, noisy 6, degrading 4, drop45 2, drop30 2, lossy 4. `train_noisy_2` and `_3` were
+recorded with longer deadlines than planned (262 s and 468 s); both finished and are kept.
+With the earlier runs: 51 usable runs, 23 missed, 8,979 samples.
+
+### Evaluation (`python model/train.py`)
+
+| Test                          | Model  | Formula |
+|-------------------------------|--------|---------|
+| Leave one run out, accuracy   | 93.7%  | 87.0%   |
+| Leave one run out, false alarms (28 on-time runs) | 6 | 7 |
+| Leave one profile out, accuracy | 82.7% | 87.0%  |
+| Leave one profile out, false alarms | 15 | 7 |
+| Lossy left out, accuracy      | 92.3%  | 75.0%   |
+| Lossy left out, missed runs detected | 2 / 2 | 2 / 2 |
+| Lossy left out, false alarms  | 1 / 2  | 1 / 2   |
+
+Both catch all 23 missed runs in every test. When `degrading` is left out the model raises a
+false alarm on all 7 on-time degrading runs (formula: 2), and on 5 of 9 noisy runs (formula: 2).
+The model passed the lossy test and was saved as `7447c0acfd7f` (trained on all 51 runs).
+
+### Runs with the new model (policy `rules_model`)
+
+| Run                     | Network     | Deadline | Head paused at | Priority done at | Result |
+|-------------------------|-------------|----------|----------------|------------------|--------|
+| `lossy_no_action_1`, `_2`, `train_lossy_2` | lossy | 58–59 s | never | after the deadline | missed (1 MB of 10 MB) |
+| `lossy_rules_model_3`   | lossy       | 58 s     | 7.4 s          | 35.7 s           | on time |
+| `lossy_rules_model_4`   | lossy       | 58 s     | 7.6 s          | 35.9 s           | on time |
+| `drop20_rules_model_14` | 20 s drop   | 379 s    | 13.6 s (before the drop at 22.8 s) | 178.7 s | on time |
+| `drop20_rules_model_15` | 20 s drop   | 379 s    | 26.7 s (drop at 23.6 s) | 278.7 s | on time |
+
+On lossy the model sees the risk as early as warmup and confirmation allow (5 + 3 samples),
+and the priority part arrives 22 s before the deadline instead of missing it.
+
+### Limits
+- Model and formula were not compared directly on lossy (no `rules` run on lossy). In the
+  evaluation the formula also detects both missed lossy runs.
+- False alarm with long deadlines: in `drop20_rules_model_14` the model said `lost` from 10.6 s on a
+  steady 580 kB/s link with a 379 s deadline, before the drop. In the training data almost every
+  run with a long deadline on a fast link is a sudden-drop run that missed, and the steady runs
+  have only short deadlines (36–127 s). Steady and noisy `no_action` runs with long deadlines
+  are needed; `steady_long_rules_model_1` (steady, deadline 380) would show the problem directly.
+- A new kind of slow change (degrading left out) gives many false alarms. The formula is safer
+  there.
+- Runs `lossy_*` and `drop20_*` are held back from training; `train_lossy_*` is training data.
+
+### Run records tidied (25 Dec)
+- `drop20_rules_model_8`, `_9`, `lossy_rules_model_1`, `_2` were recorded with `no_action` by
+  mistake and renamed to `drop20_no_action_5`, `_6`, `lossy_no_action_1`, `_2`.
+- `drop20_rules_model_10` (wrong policy, stopped) and `_13` (stopped at 172 s) moved to
+  `data/runs/discarded/`.
+- The server must be restarted after `train.py --save`; `--reload` does not watch `model.txt`.
 
 ## End-to-end check (passed)
 

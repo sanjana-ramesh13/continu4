@@ -14,7 +14,8 @@ complete gets 1 if that part missed its deadline and 0 if it arrived on time.
 Which runs are used:
 - Only passive runs (file order, no intervention). The model must learn what happens if
   nothing is done; in a 'rules' run the outcome already includes the rescue.
-- Runs named drop20_* are the policy comparison. They are never used for training.
+- Runs named drop20_* and lossy_* are the policy comparison. They are never used for
+  training (train_lossy_* is training data).
 - Broken recordings are skipped by the checks in problem_with(), and the reason is printed.
 
 Evaluation never tests on a run the model was trained on. "Leave one profile out" tests
@@ -32,7 +33,7 @@ from features import FEATURES, PRIORITY_END, PRIORITY_START, add_features
 
 ROOT = Path(__file__).resolve().parent.parent / "data" / "runs"
 MODEL_PATH = Path(__file__).resolve().parent / "model.txt"
-HELD_BACK_PREFIX = "drop20_"
+HELD_BACK_PREFIXES = ("drop20_", "lossy_")
 WARMUP_ROWS = 5            # same as WARMUP_TICKS in client/src/risk.js
 LOST_CONFIRM = 3           # same as LOST_CONFIRM in client/src/risk.js
 MIN_ACTIVE_ROWS = 20       # shorter recordings are aborted or local test uploads
@@ -94,7 +95,7 @@ def build_dataset(root=ROOT):
     names = sorted({f.stem for f in root.glob("*.csv")} - {"summary", "actions"} | set(summary["run"]))
     frames, skipped = [], {}
     for name in names:
-        if name.startswith(HELD_BACK_PREFIX):
+        if name.startswith(HELD_BACK_PREFIXES):
             skipped[name] = "held back for the policy comparison"
             continue
         path = root / f"{name}.csv"

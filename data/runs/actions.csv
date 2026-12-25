@@ -29,3 +29,33 @@ demo_1,1798179147546,reorder,paused head at 524288 bytes: risk is lost
 demo_1,1798179147548,reorder,next part priority: risk is lost
 demo_1,1798179172841,reorder,"next part head: risk is lost, file order"
 demo_1,1798179210100,reorder,"next part tail: risk is idle, file order"
+drop20_rules_model_12,1798200708378,reorder,"next part head: risk is warming, file order"
+drop20_rules_model_12,1798200732463,reorder,paused head at 12320768 bytes: risk is lost
+drop20_rules_model_12,1798200732464,reorder,next part priority: risk is lost
+drop20_rules_model_12,1798200984517,reorder,"next part head: risk is lost, file order"
+drop20_rules_model_12,1798201178011,reorder,"next part tail: risk is idle, file order"
+drop20_rules_model_11,1798201726523,reorder,"next part head: risk is warming, file order"
+drop20_rules_model_11,1798201752408,reorder,paused head at 12320768 bytes: risk is lost
+drop20_rules_model_11,1798201752409,reorder,next part priority: risk is lost
+drop20_rules_model_11,1798202004338,reorder,"next part head: risk is lost, file order"
+drop20_rules_model_11,1798202197820,reorder,"next part tail: risk is idle, file order"
+drop20_rules_model_14,1798204663709,reorder,"next part head: risk is warming, file order"
+drop20_rules_model_14,1798204678069,reorder,paused head at 8388608 bytes: risk is lost
+drop20_rules_model_14,1798204678070,reorder,next part priority: risk is lost
+drop20_rules_model_14,1798204843157,reorder,"next part head: risk is on_track, file order"
+drop20_rules_model_14,1798205135879,reorder,"next part tail: risk is idle, file order"
+drop20_rules_model_15,1798206183887,reorder,"next part head: risk is warming, file order"
+drop20_rules_model_15,1798206211600,reorder,paused head at 12582912 bytes: risk is lost
+drop20_rules_model_15,1798206211600,reorder,next part priority: risk is lost
+drop20_rules_model_15,1798206463599,reorder,"next part head: risk is on_track, file order"
+drop20_rules_model_15,1798206643932,reorder,"next part tail: risk is idle, file order"
+lossy_rules_model_3,1798207369614,reorder,"next part head: risk is warming, file order"
+lossy_rules_model_3,1798207377654,reorder,paused head at 2883584 bytes: risk is lost
+lossy_rules_model_3,1798207377654,reorder,next part priority: risk is lost
+lossy_rules_model_3,1798207405950,reorder,"next part head: risk is on_track, file order"
+lossy_rules_model_3,1798207454178,reorder,"next part tail: risk is idle, file order"
+lossy_rules_model_4,1798209624956,reorder,"next part head: risk is warming, file order"
+lossy_rules_model_4,1798209633134,reorder,paused head at 2883584 bytes: risk is lost
+lossy_rules_model_4,1798209633134,reorder,next part priority: risk is lost
+lossy_rules_model_4,1798209661444,reorder,"next part head: risk is on_track, file order"
+lossy_rules_model_4,1798209709746,reorder,"next part tail: risk is idle, file order"

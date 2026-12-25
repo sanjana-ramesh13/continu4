@@ -128,7 +128,9 @@ pip install -r model/requirements.txt
 python model/train.py            # evaluate only; model.txt is not changed
 python model/train.py --save     # train on all usable runs and replace model.txt
 ```
-Runs named `drop20_*` are kept for the policy comparison and never used for training.
+Runs named `drop20_*` and `lossy_*` are kept for the policy comparison and never used
+for training (`train_lossy_*` is training data). After `--save`, restart the server:
+it reads `model.txt` only at start, and `--reload` does not watch it.
 The features (model/features.py) are shared with the server. "Leave one profile out" in the
 output is the test for a network the model was not trained on; the `lossy` profile is
 recorded only for that test.
@@ -151,6 +153,12 @@ The policy comparison (20-second sudden drop, emulated network) is in
 [PROGRESS.md](PROGRESS.md), section "Phase 4: Policy comparison". In short:
 without a policy the priority part missed its deadline in 4 of 4 runs; with
 `rules` or `rules_model` it arrived on time in 4 of 4 runs each.
+
+The risk model on a new network (the `lossy` profile, left out of training) is in
+section "Phase 5". With the current model (`7447c0acfd7f`), `rules_model` brought the
+priority part in on time in 2 of 2 lossy runs, where `no_action` missed in 3 of 3.
+Limits: it raises more false alarms than the formula on network types it has not seen,
+and once paused too early on a fast link with a long deadline.
 
 ## Data formats
 

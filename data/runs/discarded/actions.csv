@@ -4,3 +4,6 @@ train_steady_1,1798180183448,reorder,paused head at 3670016 bytes: risk is at_ri
 train_steady_1,1798180183448,reorder,next part priority: risk is at_risk
 train_steady_1,1798180200616,reorder,"next part head: risk is at_risk, file order"
 train_steady_1,1798180228555,reorder,"next part tail: risk is on_track, file order"
+drop20_rules_model_13,1798204393314,reorder,"next part head: risk is warming, file order"
+drop20_rules_model_13,1798204417398,reorder,paused head at 12320768 bytes: risk is lost
+drop20_rules_model_13,1798204417399,reorder,next part priority: risk is lost

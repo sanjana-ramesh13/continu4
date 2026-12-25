@@ -80,3 +80,13 @@ train_lossy_1,lossy,1,10000000,no_action,ee5ea48aaa48
 train_lossy_2,lossy,0,1048576,no_action,ee5ea48aaa48
 train_lossy_3,lossy,1,10000000,no_action,ee5ea48aaa48
 train_lossy_4,lossy,0,6815744,no_action,ee5ea48aaa48
+drop20_no_action_5,sudden_drop,0,6291456,no_action,ee5ea48aaa48
+drop20_no_action_6,sudden_drop,0,6553600,no_action,ee5ea48aaa48
+lossy_no_action_1,lossy,0,1048576,no_action,ee5ea48aaa48
+lossy_no_action_2,lossy,0,1048576,no_action,ee5ea48aaa48
+drop20_rules_model_12,sudden_drop,1,10000000,rules_model,ee5ea48aaa48
+drop20_rules_model_11,sudden_drop,1,10000000,rules_model,ee5ea48aaa48
+drop20_rules_model_14,sudden_drop,1,10000000,rules_model,7447c0acfd7f
+drop20_rules_model_15,sudden_drop,1,10000000,rules_model,7447c0acfd7f
+lossy_rules_model_3,lossy,1,10000000,rules_model,7447c0acfd7f
+lossy_rules_model_4,lossy,1,10000000,rules_model,7447c0acfd7f
