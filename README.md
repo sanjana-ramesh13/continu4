@@ -48,7 +48,8 @@ continu4/
 ├── scripts/
 │   ├── seed_toxiproxy.py  # Create path A and path B and apply a network profile
 │   ├── sudden_drop.py     # Drop the bandwidth after a fixed number of seconds
-│   └── drop_on_start.py   # Drop the bandwidth N seconds after a run starts
+│   ├── drop_on_start.py   # Drop the bandwidth N seconds after a run starts
+│   └── e2e_check.py       # Check one finished run end to end
 ├── model/                 # Risk model (LightGBM): train.py and model.txt
 ├── uploads/               # tusd storage (created at runtime)
 └── data/runs/             # One CSV per run, summary.csv and actions.csv
@@ -119,6 +120,18 @@ python model/train.py            # evaluate only; model.txt is not changed
 python model/train.py --save     # train on all usable runs and replace model.txt
 ```
 Runs named `drop20_*` are kept for the policy comparison and never used for training.
+
+### 7. Check a run end to end
+After a run has finished (the page says it is recorded):
+```bash
+python scripts/e2e_check.py <run_name> <file_you_uploaded>    # e.g. ~/bigfile.bin
+```
+It checks the services, the run records, that the stored file's SHA-256 matches the
+original, and that the checkpoint chain is intact and covers every byte. Each line says
+PASS or FAIL; the exit code is 1 if anything failed.
+
+The run CSV stops at the deadline, but the upload goes on until all parts are joined.
+Wait until the page says the run is recorded before checking.
 
 ## Results
 

@@ -26,6 +26,7 @@ and must be labelled that way in any output or report.
   "path": "A" | "B" }
 
 `loss_pct` is estimated from failed or retried requests, not measured.
+`speed_bps` is in **bytes** per second (not bits), from confirmed upload progress.
 `priority_remaining_bytes` is the part of `remaining_bytes` that belongs to the priority range.
 It is recorded for training labels; the risk formula and the model do not use it yet.
 
@@ -62,6 +63,10 @@ Example:
   "hash": string }
 
 `hash` = SHA-256 of the canonical JSON of `{seq, offset, sha256, prev_hash}`.
+
+`offset` is the file position where the chunk **starts**, and `sha256` is the hash of that chunk
+(256 KiB, or less at the end of a part). So the last checkpoint of a file has an offset one
+chunk before the file size. The chain is shared by all runs; it is never reset.
 
 Example:
 {"seq":0,"offset":1180000,"sha256":"<64 hex chars>","prev_hash":"0000000000000000000000000000000000000000000000000000000000000000","hash":"<64 hex chars>"}

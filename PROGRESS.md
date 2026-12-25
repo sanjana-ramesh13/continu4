@@ -25,10 +25,10 @@
 
 **Open items:**
 - Docker group: needs a logout and login.
-- Speed units: confirm whether speed_bps means bits or bytes.
-- Test values: the checkpoint test used the SHA-256 of an empty string, not a real chunk.
+- Speed units: closed. speed_bps is bytes per second: at a Toxiproxy rate of 625 KB/s the page reports about 585,000. Documented in CONTRACT.md.
+- Test values: closed. Later checkpoints use real chunk hashes, and scripts/e2e_check.py matches them against the file.
 
-## Phase 1 – Browser uploader (in progress)
+## Phase 1 – Browser uploader (passed)
 
 **Working:**
 - Browser upload to http://localhost:1081/files/ through Toxiproxy reaches 100%, and tusd stores the file.
@@ -36,8 +36,8 @@
 - Checkpoints: each chunk posts offset and sha256 to /checkpoints, and the chain links correctly (prev_hash matches the previous hash).
 
 **Open items:**
-- Checkpoint lag: the last checkpoint records offset 4980736 instead of 5000000. The file's SHA-256 matches, so no data is lost. Cause to confirm: the checkpoint is posted before the final chunk is counted. Fix after the resume test.
-- Resume test: not yet run.
+- Checkpoint lag: closed, not a bug. A checkpoint's offset is where its chunk starts, so the last one is one chunk (19,264 bytes here) before the file size. Documented in CONTRACT.md.
+- Resume test: closed, passed (see below).
 
 ## Phase 1: Resume test (passed)
 
@@ -119,3 +119,18 @@ Limits and future work:
 - The model was trained on `no_action` sudden-drop runs that all missed the deadline, so it
   has seen no on-time sudden-drop examples.
 - Both paths share the same emulated profile, so a switch cannot gain speed here.
+
+## End-to-end check (passed)
+
+`scripts/e2e_check.py <run> <file>` checks one finished run through the whole system:
+1. Services: FastAPI, Toxiproxy path_a and path_b, tusd through both paths.
+2. Run records: the run CSV with model columns, one summary row with a model version, the run's actions.
+3. Stored file: the joined upload made after the run started has the same SHA-256 as the original.
+4. Checkpoints: the hash chain is intact, and the newest checkpoints match the file's chunks and cover every byte.
+
+Result on `drop20_rules_model_7` with bigfile.bin: 17 of 17 checks passed. The joined file's
+SHA-256 matches, and 339 checkpoints cover all 50,000,000 bytes.
+Negative checks: the wrong file and an unknown run name both fail, as they should.
+
+Note: the run CSV stops at the deadline, but the upload goes on at the dropped speed.
+In the 20 s drop scenario the joined file is ready about 16 minutes after the start.
