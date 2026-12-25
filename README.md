@@ -9,12 +9,30 @@ checkpoint is recorded in a hash-chained log.
 > All network behaviour is **emulated** with Toxiproxy. Results must be
 > labelled as emulated in every output or report.
 
+## What it is for
+
+CONTINU4 helps when a **large file** must arrive by a **deadline** over a **weak or
+unstable network**, and one part of the file matters most. A normal upload sends the
+file in order, so the important part can arrive too late when the network gets worse.
+CONTINU4 measures the network every second, predicts the risk, and sends the important
+part first.
+
+Examples: a journalist sending footage before a broadcast, an ambulance sending scans
+before arrival, a vehicle or drone sending the seconds around an incident, a field
+station sending measurements before its connection window closes, or a large
+submission before a portal closes.
+
+Status: a research prototype. It shows that the idea works on emulated networks and
+compares a formula with an ML model. For real use, the important part would be chosen
+by the application (now it is a percentage range of the file), uploads would go to an
+online server without Toxiproxy, and users would sign in.
+
 ## Architecture
 
 ```
 ┌────────────────────────────────────────────────────────────┐
 │  Browser client  (plain JS, tus-js-client, Vite)           │
-│  File picker · head/priority/tail parts · live risk display │
+│  User mode / lab mode · progress bar · live risk display    │
 └────────┬──────────────────────────────┬────────────────────┘
          │  tus upload (PATCH/HEAD)     │  metrics / actions / runs
          │  path A :1081, path B :1082  │  (JSON over HTTP)
@@ -43,7 +61,7 @@ continu4/
 ├── PROGRESS.md            # Phase log, test results and the policy comparison
 ├── README.md              # This file
 ├── client/                # Browser client (HTML/JS/CSS, Vite)
-│   └── src/               # uploader.js, risk.js, metrics.js, utils.js
+│   └── src/               # uploader.js, risk.js, metrics.js, ui.js, utils.js
 ├── server/                # FastAPI app: risk, model, run records, checkpoints
 ├── scripts/
 │   ├── seed_toxiproxy.py  # Create path A and path B and apply a network profile
@@ -66,13 +84,16 @@ See the Phase 0 setup in PROGRESS.md. Both containers run with host networking:
 ### 2. Create the network paths and profiles
 The script creates two proxies to tusd, path A (http://localhost:1081) and
 path B (http://localhost:1082), and applies one network profile to both:
-steady (the default), degrading, sudden_drop or noisy. tusd and Toxiproxy must
+steady (the default), degrading, sudden_drop, noisy or lossy. tusd and Toxiproxy must
 already be running.
 ```bash
 python scripts/seed_toxiproxy.py            # steady
 python scripts/seed_toxiproxy.py noisy      # or another profile
 ```
-Toxiproxy keeps proxies in memory. If you restart the Toxiproxy container, run the script again.
+Toxiproxy keeps the setting until it is changed, so run the script once for a series of
+runs on the same network, not before every upload. Never run it during an upload: it
+recreates the proxies. Toxiproxy keeps proxies in memory, so after restarting its
+container, run the script again.
 
 ### 3. FastAPI server
 Start it from the `server` folder, because `checkpoints.db` is created in the current folder.
@@ -93,11 +114,23 @@ npm run dev
 ```
 Open http://localhost:5173. The server only accepts requests from this address.
 
-The page has two modes:
-- **User mode** (http://localhost:5173): file, deadline and Start only. The policy is
-  `rules`, and each run is saved as `user_<date>_<time>` with profile `user`.
+The page has two modes. Switch with the link at the top right.
+- **User mode** (http://localhost:5173): file, deadline and Start, plus "Advanced" for
+  the important part of the file (default 40–60 %). The policy is `rules` (set in
+  `USER_POLICY`, client/src/uploader.js), and each run is saved as `user_<date>_<time>`
+  with profile `user`. Training skips these runs.
 - **Lab mode** (http://localhost:5173/?lab): also policy, run name and network profile,
   for recording experiments. Use lab mode for every run in steps 5 and 6.
+
+During a run the form is hidden and the page shows:
+- the risk in plain words (measuring, on track, likely late); the state name on hover
+- one progress bar for the whole file in file order: the important part in pink, the
+  part uploading now with moving stripes, and a mark where a paused part stopped
+- a deadline countdown, replaced by "Priority part done N s before the deadline" once
+  the important part has arrived
+- speed, latency, loss and the path (A or B); under "Details": the risk value p_miss,
+  a speed curve and every action the policy took
+- at the end, whether the important part arrived on time
 
 ### 5. Record a run
 1. In a second terminal, prepare the network. For the policy comparison
@@ -106,6 +139,7 @@ The page has two modes:
    cd scripts
    python drop_on_start.py        # optional: seconds before the drop, default 20
    ```
+   For a constant network instead, run `python seed_toxiproxy.py <profile>` once.
 2. On the page in lab mode (`/?lab`), choose the file, deadline, priority range, policy, a new run
    name and the profile label, then click Start when the script prints `READY`.
 3. When the run stops, the server has written:
@@ -114,14 +148,12 @@ The page has two modes:
    - rows in `data/runs/actions.csv`: every reorder or switch the policy made
 
 Run names must be new. The server refuses a name that is already used.
-Check the summary line above the Start button: it shows exactly the run name, profile,
-policy and deadline that will be recorded. The page remembers the last setup, and after
-a recorded run it counts the run name up (`steady_3` becomes `steady_4`).
-
-While a run is going, the page shows the risk state and p_miss, a deadline countdown,
-the progress of each part (head, priority, tail, and whether a part is paused), the
-network (speed, latency, jitter, loss, path A or B) and every action the policy takes.
-At the end it shows whether the priority part arrived on time.
+Before clicking Start, check the policy: the Start button names it
+("Start upload · rules_model"), and the closed "Experiment settings" header shows the
+run name, profile and policy. The page remembers the last setup, and after a recorded
+run it counts the run name up (`steady_3` becomes `steady_4`).
+The network profile is only a label for the results; the network itself is set by the
+scripts.
 
 Policies:
 - `no_action`: file order, path A only, no intervention (the baseline)
