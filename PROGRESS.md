@@ -114,10 +114,38 @@ Recording: from `drop20_rules_model_4` on, every action is stored in `data/runs/
 and each sample also stores the model's risk (`model_p_miss`, `model_state`). Earlier `rules`
 runs have no action log, so only `drop20_rules_7` gives a pause time for `rules`.
 
+Risk model used in these runs (`model.txt`, version `ee5ea48aaa48`):
+- Saved on 20 Dec by the earlier `train.py` (commit 3fabc83), before the current `train.py`
+  existed. The current `train.py` has not been run with `--save`, so `model.txt` is unchanged.
+- LightGBM, 200 trees, on 7 features: latency_ms, jitter_ms, loss_pct, speed_bps,
+  remaining_bytes, confirmed_bytes, deadline_s.
+- Label per second, not the run's real outcome: 1 if the priority part's speed over the next
+  10 s was below the speed needed to finish before the deadline. The first 30 s of each run
+  were not labelled.
+- Data: every run in summary.csv at that time except a few short test runs, all profiles and
+  policies. This included the earlier `drop20_` runs (`drop20_rules_1`–`6`,
+  `drop20_no_action_1`–`3`), so the model had already seen the 20 s drop scenario.
+  `train_1`–`7` were recorded later and were not used.
+
+The current `train.py` labels each sample with the run's real outcome, uses only passive runs,
+and holds back all `drop20_` runs. Evaluated on 29 usable runs (`python model/train.py`, model
+not saved):
+
+| Test                  | Model | Formula |
+|-----------------------|-------|---------|
+| Leave one run out     | 98.3% | 96.4%   |
+| Leave one profile out | 54.8% | 96.4%   |
+
+The model does well on network profiles it has seen but poorly on a new one (0% on steady when
+steady is left out): it learns to recognise the profile rather than the risk. So it was not
+saved, and the comparison above uses the earlier model.
+
 Limits and future work:
 - One scenario only (20 s drop). Other drop times and profiles are not compared.
-- The model was trained on `no_action` sudden-drop runs that all missed the deadline, so it
-  has seen no on-time sudden-drop examples.
+- The model in use had seen the 20 s drop scenario in training, so the comparison does not
+  show how it handles a new kind of network.
+- The current training data has no on-time sudden-drop runs: `train_1`–`7` all missed the
+  deadline. Runs with varied deadlines and drop times are needed before a new model is saved.
 - Both paths share the same emulated profile, so a switch cannot gain speed here.
 
 ## End-to-end check (passed)
