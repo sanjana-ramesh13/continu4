@@ -7,3 +7,7 @@ train_steady_1,1798180228555,reorder,"next part tail: risk is on_track, file ord
 drop20_rules_model_13,1798204393314,reorder,"next part head: risk is warming, file order"
 drop20_rules_model_13,1798204417398,reorder,paused head at 12320768 bytes: risk is lost
 drop20_rules_model_13,1798204417399,reorder,next part priority: risk is lost
+lossy_rules_1,1798212386646,reorder,"next part head: risk is warming, file order"
+lossy_rules_1,1798212394161,reorder,paused head at 2621440 bytes: risk is lost
+lossy_rules_1,1798212394161,reorder,next part priority: risk is lost
+steady_long_rules_model_1,1798212868965,reorder,"next part head: risk is warming, file order"

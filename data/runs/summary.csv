@@ -90,3 +90,6 @@ drop20_rules_model_14,sudden_drop,1,10000000,rules_model,7447c0acfd7f
 drop20_rules_model_15,sudden_drop,1,10000000,rules_model,7447c0acfd7f
 lossy_rules_model_3,lossy,1,10000000,rules_model,7447c0acfd7f
 lossy_rules_model_4,lossy,1,10000000,rules_model,7447c0acfd7f
+lossy_rules_2,lossy,1,10000000,rules,7447c0acfd7f
+lossy_rules_3,lossy,1,10000000,rules,7447c0acfd7f
+steady_long_rules_model_2,steady,1,10000000,rules_model,7447c0acfd7f
