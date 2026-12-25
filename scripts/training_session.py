@@ -78,6 +78,13 @@ for profile, guess in [("steady", 51), ("noisy", 150), ("degrading", 120), ("los
         (f"train_{profile}_3", profile, profile, ("x", 1.25, calib)),
         (f"train_{profile}_4", profile, profile, ("x", 0.88, calib)),
     ]
+# train_noisy_2 and _3 were recorded with deadlines 263 and 469 instead of 76 and 135.
+# Both arrived on time and stay in as on-time examples; these two runs replace them.
+_i = [p[0] for p in PLAN].index("train_noisy_4") + 1
+PLAN[_i:_i] = [
+    ("train_noisy_5", "noisy", "noisy", ("x", 0.70, "train_noisy_1")),
+    ("train_noisy_6", "noisy", "noisy", ("x", 1.25, "train_noisy_1")),
+]
 PLAN += [
     ("train_drop45_1", "sudden_drop", "drop45", 150),
     ("train_drop45_2", "sudden_drop", "drop45", 85),
