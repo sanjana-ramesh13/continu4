@@ -47,7 +47,7 @@
 - Note: the retries showed CORS errors while offline. This is expected, since the browser can't read a response when there's no connection.
 - Environment: results are from an emulated network (Toxiproxy).
 
-Status: Phase 1 passed. Remaining item: checkpoint lag (the last checkpoint offset sits one chunk behind the final size), to fix in a later pass.
+Status: Phase 1 passed. No remaining items: the checkpoint lag is not a bug (see Open items above).
 
 ## Phase 2: How the network is measured
 
