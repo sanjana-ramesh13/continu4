@@ -86,6 +86,7 @@
           <input type="file" id="fileInput">
           <span id="fileLabel">Choose a file or drop it here</span>
         </label>
+        <span class="help">Any file. Part of it is marked as important (by default the middle 20 %) and gets protected.</span>
       </div>
 
       <div class="field">
@@ -94,6 +95,7 @@
           <input type="number" id="deadlineSeconds" min="1" placeholder="e.g. 380" class="short">
           <span class="hint" id="deadlineInfo"></span>
         </div>
+        <span class="help">By when the important part must have arrived, counted from the moment you press Start.</span>
       </div>
 
       <details class="section" id="experimentSection" open>
@@ -102,18 +104,21 @@
           <span class="section-values" id="experimentValues"></span>
         </summary>
         <div class="section-body">
+          <p class="help section-intro">For recording test runs. Each run is saved under its run name in data/runs/.</p>
           <div class="field">
-            <span class="field-label">Policy</span>
+            <span class="field-label">Policy: who decides what to send first</span>
             <div class="segmented" role="radiogroup" aria-label="Policy">
               <label><input type="radio" name="policy" value="no_action"><span>no_action</span></label>
               <label><input type="radio" name="policy" value="rules" checked><span>rules</span></label>
               <label><input type="radio" name="policy" value="rules_model"><span>rules_model</span></label>
             </div>
+            <span class="help" id="policyHelp"></span>
           </div>
           <div class="grid-2">
             <div class="field">
               <label class="field-label" for="runName">Run name</label>
               <input type="text" id="runName" value="run_1" spellcheck="false" autocomplete="off">
+              <span class="help">A new name for the results. Counts up after each run.</span>
             </div>
             <div class="field">
               <label class="field-label" for="profileSelect">Network profile</label>
@@ -124,6 +129,7 @@
                 <option value="noisy">noisy</option>
                 <option value="lossy">lossy</option>
               </select>
+              <span class="help" id="profileHelp"></span>
             </div>
           </div>
         </div>
@@ -137,6 +143,7 @@
         <div class="section-body">
           <div class="field">
             <span class="field-label">Important part of the file (%)</span>
+            <span class="help">The part that must arrive before the deadline. 40 to 60 means the middle 20 % of the file.</span>
             <div class="inline">
               <input type="number" id="prStart" min="0" max="100" value="40" class="tiny" aria-label="From (%)">
               <span class="hint">to</span>
@@ -150,6 +157,7 @@
               <option value="normal">Normal</option>
               <option value="priority">Priority</option>
             </select>
+            <span class="help">Only stored with the upload as information. It does not change the order.</span>
           </div>
         </div>
       </details>

@@ -6,6 +6,11 @@ const SPARK_POINTS = 60;
 const HEALTH_MS = 5000;
 const STATES = ['idle', 'warming', 'on_track', 'at_risk', 'lost', 'unreachable'];
 const PART_ORDER = ['head', 'priority', 'tail'];
+const PART_NAMES = { head: 'Start of file', priority: 'Important part', tail: 'End of file' };
+const STATE_TEXT = {
+  idle: 'idle', finished: 'finished', warming: 'measuring', on_track: 'on track',
+  at_risk: 'at risk', lost: 'likely late', unreachable: 'server offline',
+};
 
 const $ = id => document.getElementById(id);
 
@@ -55,7 +60,8 @@ function setBadge(state) {
   const badge = $('riskBadge');
   const known = STATES.includes(state) ? state : state === 'finished' ? 'finished' : 'idle';
   badge.className = `badge state-${known}`;
-  badge.textContent = state.replace('_', ' ');
+  badge.textContent = STATE_TEXT[state] || state;
+  badge.title = `Risk state: ${state}`;
 }
 
 function renderNetwork(m) {
@@ -157,7 +163,7 @@ function renderParts() {
     const item = document.createElement('div');
     item.className = `legend-item legend-${label}`;
     item.innerHTML = '<span class="swatch"></span><span class="name"></span><span class="bytes"></span><span class="status"></span>';
-    item.querySelector('.name').textContent = label;
+    item.querySelector('.name').textContent = PART_NAMES[label] || label;
     item.querySelector('.status').textContent = part.status;
     item.querySelector('.status').className = `status status-${part.status}`;
     item.querySelector('.bytes').textContent = `${formatBytes(part.sent)} / ${formatBytes(part.size)}`;

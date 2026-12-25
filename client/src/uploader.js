@@ -414,6 +414,22 @@ export async function startUpload(file, priority, deadlineMs, prStartPct, prEndP
 
 const SETTINGS_KEY = 'continu4.setup';
 
+const POLICY_HELP = {
+  no_action: 'Uploads the file in order and never steps in. The baseline to compare against.',
+  rules: 'A formula watches the network. If the deadline is in danger, the important part goes first.',
+  rules_model: 'The trained ML model watches the network. If the deadline is in danger, the important part goes first.',
+};
+
+// What each emulated network does. The profile itself is set with scripts/seed_toxiproxy.py
+// or scripts/drop_on_start.py; here it is only a label for the results.
+const PROFILE_HELP = {
+  steady: 'Fast and stable.',
+  degrading: 'Gets slower step by step.',
+  sudden_drop: 'Fast, then the speed drops suddenly.',
+  noisy: 'Slow with changing latency.',
+  lossy: 'Some connections fail.',
+};
+
 function checkedValue(name) {
   const el = document.querySelector(`input[name="${name}"]:checked`);
   return el ? el.value : null;
@@ -485,6 +501,9 @@ export function bindUI() {
     rangeInfo.textContent = file && s >= 0 && e <= 100 && s < e
       ? `= ${ui.formatBytes(Math.round((e / 100) * file.size) - Math.round((s / 100) * file.size))} of ${ui.formatBytes(file.size)}`
       : '';
+    document.getElementById('policyHelp').textContent = POLICY_HELP[checkedValue('policy')] || '';
+    document.getElementById('profileHelp').textContent =
+      `${PROFILE_HELP[profileSelect.value] || ''} Only a label for the results: set the network itself with the script.`;
     if (!startBtn.disabled) startBtn.textContent = `Start upload · ${checkedValue('policy')}`;
     if (clearError) ui.showFormError('');
   }
