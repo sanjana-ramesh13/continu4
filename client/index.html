@@ -28,60 +28,78 @@
 
       <div class="field">
         <span class="field-label">File</span>
-        <label class="file-drop" for="fileInput">
+        <label class="file-drop" for="fileInput" id="fileDrop">
           <input type="file" id="fileInput">
-          <span id="fileLabel">Choose a file</span>
+          <span class="file-icon" aria-hidden="true">⇪</span>
+          <span id="fileLabel">Choose a file or drop it here</span>
         </label>
       </div>
 
-      <div class="grid-2">
-        <div class="field">
-          <label class="field-label" for="deadlineSeconds">Deadline (seconds from Start)</label>
+      <div class="field">
+        <label class="field-label" for="deadlineSeconds">Deadline: seconds from Start</label>
+        <div class="deadline-input">
           <input type="number" id="deadlineSeconds" min="1" placeholder="for example 380">
-        </div>
-        <div class="field">
-          <label class="field-label" for="prioritySelect">Upload priority</label>
-          <select id="prioritySelect">
-            <option value="normal">Normal</option>
-            <option value="priority">Priority</option>
-          </select>
+          <span class="muted small" id="deadlineInfo"></span>
         </div>
       </div>
 
-      <div class="field">
-        <span class="field-label">Priority range of the file (%)</span>
-        <div class="range-row">
-          <input type="number" id="prStart" min="0" max="100" value="40" aria-label="Priority from (%)">
-          <span class="muted">to</span>
-          <input type="number" id="prEnd" min="0" max="100" value="60" aria-label="Priority to (%)">
-          <span class="muted small" id="rangeInfo"></span>
+      <details class="section" id="experimentSection" open>
+        <summary>
+          <span class="section-title">Experiment settings</span>
+          <span class="section-values" id="experimentValues"></span>
+        </summary>
+        <div class="section-body">
+          <div class="field">
+            <span class="field-label">Policy: who decides when to send the priority part first</span>
+            <div class="segmented" id="policyGroup" role="radiogroup" aria-label="Policy">
+              <label><input type="radio" name="policy" value="no_action"><span><b>no_action</b><small>never acts</small></span></label>
+              <label><input type="radio" name="policy" value="rules" checked><span><b>rules</b><small>formula</small></span></label>
+              <label><input type="radio" name="policy" value="rules_model"><span><b>rules_model</b><small>ML model</small></span></label>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label class="field-label" for="runName">Run name</label>
+              <input type="text" id="runName" value="run_1" spellcheck="false" autocomplete="off">
+            </div>
+            <div class="field">
+              <label class="field-label" for="profileSelect">Network profile (label)</label>
+              <select id="profileSelect">
+                <option value="steady">steady</option>
+                <option value="degrading">degrading</option>
+                <option value="sudden_drop">sudden_drop</option>
+                <option value="noisy">noisy</option>
+                <option value="lossy">lossy</option>
+              </select>
+            </div>
+          </div>
         </div>
-      </div>
+      </details>
 
-      <div class="field">
-        <span class="field-label">Policy</span>
-        <div class="segmented" id="policyGroup" role="radiogroup" aria-label="Policy">
-          <label><input type="radio" name="policy" value="no_action"><span><b>no_action</b><small>file order, never acts</small></span></label>
-          <label><input type="radio" name="policy" value="rules" checked><span><b>rules</b><small>formula decides</small></span></label>
-          <label><input type="radio" name="policy" value="rules_model"><span><b>rules_model</b><small>ML model decides</small></span></label>
+      <details class="section" id="advancedSection">
+        <summary>
+          <span class="section-title">Advanced</span>
+          <span class="section-values" id="advancedValues"></span>
+        </summary>
+        <div class="section-body">
+          <div class="field">
+            <span class="field-label">Priority part of the file (%)</span>
+            <div class="range-row">
+              <input type="number" id="prStart" min="0" max="100" value="40" aria-label="Priority from (%)">
+              <span class="muted">to</span>
+              <input type="number" id="prEnd" min="0" max="100" value="60" aria-label="Priority to (%)">
+              <span class="muted small" id="rangeInfo"></span>
+            </div>
+          </div>
+          <div class="field">
+            <label class="field-label" for="prioritySelect">Upload priority (stored with the upload)</label>
+            <select id="prioritySelect">
+              <option value="normal">Normal</option>
+              <option value="priority">Priority</option>
+            </select>
+          </div>
         </div>
-      </div>
-
-      <div class="field">
-        <span class="field-label">Network profile (label for this run)</span>
-        <div class="chips" id="profileGroup" role="radiogroup" aria-label="Network profile">
-          <label><input type="radio" name="profile" value="steady" checked><span>steady</span></label>
-          <label><input type="radio" name="profile" value="degrading"><span>degrading</span></label>
-          <label><input type="radio" name="profile" value="sudden_drop"><span>sudden_drop</span></label>
-          <label><input type="radio" name="profile" value="noisy"><span>noisy</span></label>
-          <label><input type="radio" name="profile" value="lossy"><span>lossy</span></label>
-        </div>
-      </div>
-
-      <div class="field">
-        <label class="field-label" for="runName">Run name</label>
-        <input type="text" id="runName" value="run_1" spellcheck="false" autocomplete="off">
-      </div>
+      </details>
 
       <div class="summary" id="runSummary"></div>
       <div class="form-error" id="formError" role="alert" hidden></div>
@@ -112,7 +130,7 @@
           <span class="muted small" id="runTitle">No run yet</span>
         </div>
         <div class="deadline">
-          <div class="deadline-text"><span id="deadlineText">–</span><span class="muted small" id="elapsedText"></span></div>
+          <div class="deadline-text"><span id="deadlineText">Choose a file and a deadline, then press Start upload.</span><span class="muted small" id="elapsedText"></span></div>
           <div class="bar"><div class="bar-fill deadline-fill" id="deadlineBar"></div></div>
         </div>
         <div class="parts" id="partsBar"></div>

@@ -438,6 +438,13 @@ export function bindUI() {
   const prStart = document.getElementById('prStart');
   const prEnd = document.getElementById('prEnd');
   const rangeInfo = document.getElementById('rangeInfo');
+  const deadlineInfo = document.getElementById('deadlineInfo');
+  const profileSelect = document.getElementById('profileSelect');
+  const fileDrop = document.getElementById('fileDrop');
+  const experimentSection = document.getElementById('experimentSection');
+  const advancedSection = document.getElementById('advancedSection');
+  const experimentValues = document.getElementById('experimentValues');
+  const advancedValues = document.getElementById('advancedValues');
   const runName = document.getElementById('runName');
   const summary = document.getElementById('runSummary');
   const startBtn = document.getElementById('startBtn');
@@ -451,21 +458,29 @@ export function bindUI() {
     if (saved.priority) prioritySelect.value = saved.priority;
     if (saved.runName) runName.value = saved.runName;
     if (saved.policy) setChecked('policy', saved.policy);
-    if (saved.profile) setChecked('profile', saved.profile);
+    if (saved.profile) profileSelect.value = saved.profile;
+    if (saved.experimentOpen !== undefined) experimentSection.open = saved.experimentOpen;
+    if (saved.advancedOpen !== undefined) advancedSection.open = saved.advancedOpen;
   } catch (e) { /* ignore a broken saved setup */ }
 
   function saveSettings() {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify({
       deadline: deadlineSeconds.value, prStart: prStart.value, prEnd: prEnd.value,
       priority: prioritySelect.value, runName: runName.value.trim(),
-      policy: checkedValue('policy'), profile: checkedValue('profile'),
+      policy: checkedValue('policy'), profile: profileSelect.value,
+      experimentOpen: experimentSection.open, advancedOpen: advancedSection.open,
     }));
   }
 
   // The line above the Start button: exactly what will be recorded.
   function refresh(clearError = true) {
     const file = fileInput.files[0];
-    fileLabel.textContent = file ? `${file.name} · ${ui.formatBytes(file.size)}` : 'Choose a file';
+    fileLabel.textContent = file ? `${file.name} · ${ui.formatBytes(file.size)}` : 'Choose a file or drop it here';
+    fileDrop.classList.toggle('has-file', Boolean(file));
+    const d = Number(deadlineSeconds.value);
+    deadlineInfo.textContent = d >= 60 ? `= ${Math.floor(d / 60)} min ${d % 60} s` : '';
+    experimentValues.textContent = `${runName.value.trim() || '–'} · ${profileSelect.value} · ${checkedValue('policy')}`;
+    advancedValues.textContent = `${prStart.value}–${prEnd.value} % · ${prioritySelect.value}`;
     const s = Number(prStart.value);
     const e = Number(prEnd.value);
     rangeInfo.textContent = file && s >= 0 && e <= 100 && s < e
@@ -473,7 +488,7 @@ export function bindUI() {
       : '';
     const deadline = deadlineSeconds.value ? `${deadlineSeconds.value} s` : 'no deadline';
     summary.innerHTML = '';
-    for (const [k, v] of [['run', runName.value.trim() || '–'], ['profile', checkedValue('profile')],
+    for (const [k, v] of [['run', runName.value.trim() || '–'], ['profile', profileSelect.value],
       ['policy', checkedValue('policy')], ['deadline', deadline]]) {
       const item = document.createElement('span');
       item.className = `sum-item sum-${k}`;
@@ -490,6 +505,25 @@ export function bindUI() {
     el.addEventListener('input', () => refresh());
     el.addEventListener('change', () => refresh());
   }
+  for (const section of [experimentSection, advancedSection]) {
+    section.addEventListener('toggle', saveSettings);
+  }
+
+  // Drag and drop a file onto the file box.
+  for (const type of ['dragenter', 'dragover']) {
+    fileDrop.addEventListener(type, ev => { ev.preventDefault(); fileDrop.classList.add('dragging'); });
+  }
+  for (const type of ['dragleave', 'drop']) {
+    fileDrop.addEventListener(type, () => fileDrop.classList.remove('dragging'));
+  }
+  fileDrop.addEventListener('drop', ev => {
+    ev.preventDefault();
+    if (ev.dataTransfer.files.length > 0 && !fileInput.disabled) {
+      fileInput.files = ev.dataTransfer.files;
+      refresh();
+    }
+  });
+
   refresh();
   ui.initUI();
 
@@ -505,7 +539,7 @@ export function bindUI() {
     const name = runName.value.trim();
     if (!name) { ui.showFormError('Enter a run name, for example steady_1.'); return; }
     const policy = checkedValue('policy');
-    const profile = checkedValue('profile');
+    const profile = profileSelect.value;
     if (!policy || !profile) { ui.showFormError('Choose a policy and a network profile.'); return; }
 
     saveSettings();
