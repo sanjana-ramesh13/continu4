@@ -95,18 +95,28 @@ function renderDeadline() {
   const elapsed = (now - run.startMs) / 1000;
   const left = (run.deadlineMs - now) / 1000;
   const fill = $('deadlineBar');
-  fill.style.width = `${Math.min(100, Math.max(0, (elapsed / total) * 100))}%`;
-  fill.classList.toggle('late', left < 0);
+  const line = $('deadlineText').parentElement;
+
+  // Once the priority part is in, the countdown no longer matters: only the message stays.
   if (run.priorityDoneMs) {
     const early = (run.deadlineMs - run.priorityDoneMs) / 1000;
     $('deadlineText').textContent = early >= 0
       ? `Priority part done ${formatSeconds(early)} before the deadline`
       : `Priority part done ${formatSeconds(-early)} after the deadline`;
-  } else {
-    $('deadlineText').textContent = left >= 0
-      ? `Deadline in ${formatSeconds(left)}`
-      : `Deadline passed ${formatSeconds(-left)} ago`;
+    line.classList.toggle('done-ok', early >= 0);
+    line.classList.toggle('done-late', early < 0);
+    $('elapsedText').textContent = '';
+    fill.parentElement.hidden = true;
+    return;
   }
+
+  line.classList.remove('done-ok', 'done-late');
+  fill.parentElement.hidden = false;
+  fill.style.width = `${Math.min(100, Math.max(0, (elapsed / total) * 100))}%`;
+  fill.classList.toggle('late', left < 0);
+  $('deadlineText').textContent = left >= 0
+    ? `Deadline in ${formatSeconds(left)}`
+    : `Deadline passed ${formatSeconds(-left)} ago`;
   $('elapsedText').textContent = `${formatSeconds(elapsed)} of ${formatSeconds(total)}`;
 }
 
