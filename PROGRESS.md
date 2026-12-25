@@ -80,3 +80,42 @@ Limits:
 - Server record: every switch is queued and retried until the server records it. The switch record arrived after the outage, as type=switch.
 - Integrity: the joined file's SHA-256 matches bigfile.bin.
 - Limit: both paths use the same emulated profile, so the switch demonstrates routing and recovery, not a speed gain.
+
+## Phase 4: Policy comparison (passed)
+
+Scenario: `sudden_drop`, bandwidth on both paths drops from about 585 kB/s to about 64 kB/s
+20 seconds after the first sample (`scripts/drop_on_start.py`). 50,000,000-byte file,
+priority range 40–60% (10,000,000 bytes), deadline 380 s. All results come from an
+emulated network (Toxiproxy).
+
+| Policy      | Runs | Priority on time | Priority bytes on time (avg) | Head paused at (avg) | Priority done at (avg) |
+|-------------|------|------------------|------------------------------|----------------------|------------------------|
+| no_action   | 4    | 0 / 4            | 6.36 MB of 10 MB (64%)       | never                | after the deadline     |
+| rules       | 4    | 4 / 4            | 10 MB (100%)                 | 23.6 s (1 run logged) | 275.6 s               |
+| rules_model | 4    | 4 / 4            | 10 MB (100%)                 | 23.9 s               | 275.3 s                |
+
+Runs: `drop20_no_action_1`–`4`, `drop20_rules_4`–`7`, `drop20_rules_model_4`–`7`.
+`rules_model` runs all used model version `ee5ea48aaa48`.
+
+Findings:
+- Without a policy the priority part never arrives in time: the upload keeps file order,
+  so the priority range is still waiting when the link slows down.
+- Both policies pause the head part 3–5 s after the drop and send the priority part first,
+  which then arrives about 100 s before the deadline.
+- `rules` and `rules_model` behave almost the same in this scenario. The model reacts as fast
+  as the formula, but is not better. No run needed a path switch.
+
+Left out of the comparison (different network, so not comparable):
+- `drop20_rules_model_2`, `_3`: the drop came at about 60 s, not 20 s.
+- `drop20_rules_1`: no drop and a 578 s deadline.
+- `drop20_rules_3`, `drop20_rules_model_1`: aborted, no complete summary row.
+
+Recording: from `drop20_rules_model_4` on, every action is stored in `data/runs/actions.csv`,
+and each sample also stores the model's risk (`model_p_miss`, `model_state`). Earlier `rules`
+runs have no action log, so only `drop20_rules_7` gives a pause time for `rules`.
+
+Limits and future work:
+- One scenario only (20 s drop). Other drop times and profiles are not compared.
+- The model was trained on `no_action` sudden-drop runs that all missed the deadline, so it
+  has seen no on-time sudden-drop examples.
+- Both paths share the same emulated profile, so a switch cannot gain speed here.
