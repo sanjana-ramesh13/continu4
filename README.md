@@ -108,6 +108,14 @@ Open http://localhost:5173. The server only accepts requests from this address.
    - rows in `data/runs/actions.csv`: every reorder or switch the policy made
 
 Run names must be new. The server refuses a name that is already used.
+Check the summary line above the Start button: it shows exactly the run name, profile,
+policy and deadline that will be recorded. The page remembers the last setup, and after
+a recorded run it counts the run name up (`steady_3` becomes `steady_4`).
+
+While a run is going, the page shows the risk state and p_miss, a deadline countdown,
+the progress of each part (head, priority, tail, and whether a part is paused), the
+network (speed, latency, jitter, loss, path A or B) and every action the policy takes.
+At the end it shows whether the priority part arrived on time.
 
 Policies:
 - `no_action`: file order, path A only, no intervention (the baseline)

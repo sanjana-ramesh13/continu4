@@ -5,6 +5,7 @@
 // Outside a run nothing is sent. Exposes the confirmed state and the policy to the uploader.
 
 import { probeLatency, buildMetrics } from './metrics.js';
+import { renderTick } from './ui.js';
 
 const API = 'http://localhost:8000';
 const WARMUP_TICKS = 5;
@@ -30,16 +31,6 @@ export function getRiskState() {
   return latestState;
 }
 
-function ensureDisplay() {
-  let el = document.getElementById('riskDisplay');
-  if (!el) {
-    el = document.createElement('div');
-    el.id = 'riskDisplay';
-    document.body.appendChild(el);
-  }
-  return el;
-}
-
 function isActive(m) {
   return m.deadline_s > 0 && m.remaining_bytes > 0 && m.confirmed_bytes > 0;
 }
@@ -55,18 +46,8 @@ function confirm(rawState) {
   return rawState;
 }
 
-function latencyLine(metrics) {
-  return `<strong>Latency:</strong> ${metrics.latency_ms.toFixed(0)} ms,
-    <strong>Jitter:</strong> ${metrics.jitter_ms.toFixed(0)} ms,
-    <strong>Loss:</strong> ${metrics.loss_pct.toFixed(0)}%,
-    <strong>Speed:</strong> ${(metrics.speed_bps / 1000).toFixed(0)} kB/s`;
-}
-
 function showIdle(metrics) {
-  ensureDisplay().innerHTML = `
-    <strong>State:</strong> idle (no upload in progress)<br>
-    ${latencyLine(metrics)}
-  `;
+  renderTick({ mode: 'idle', metrics });
 }
 
 function showRisk(risk, metrics) {
@@ -75,22 +56,12 @@ function showRisk(risk, metrics) {
   // returns 'warming' whatever the sample says.
   const stalled = metrics.speed_bps <= 0;
   if (!(stalled && latestState === 'lost')) latestState = confirm(risk.state);
-  ensureDisplay().innerHTML = `
-    <strong>Policy:</strong> ${policy}<br>
-    <strong>State:</strong> ${latestState}<br>
-    <strong>p_miss:</strong> ${risk.p_miss.toFixed(2)}<br>
-    <strong>Reason:</strong> ${risk.reason}<br>
-    ${latencyLine(metrics)}
-  `;
+  renderTick({ mode: 'risk', policy, state: latestState, risk, metrics });
 }
 
 function showUnreachable(metrics) {
   latestState = 'unreachable';
-  ensureDisplay().innerHTML = `
-    <strong>State:</strong> network unreachable<br>
-    <strong>Reason:</strong> cannot reach the risk server (localhost:8000)<br>
-    ${latencyLine(metrics)}
-  `;
+  renderTick({ mode: 'unreachable', policy, metrics });
 }
 
 export async function riskTick() {

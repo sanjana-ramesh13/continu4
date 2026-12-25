@@ -8,6 +8,7 @@ import {Upload} from 'tus-js-client';
 import {CHUNK_SIZE, computeChunkHash} from './utils.js';
 import {setTask, setConfirmed, setActivePath, setPriorityFirst} from './metrics.js';
 import {getRiskState, getPolicy, setPolicy} from './risk.js';
+import * as ui from './ui.js';
 
 const API = 'http://localhost:8000';
 const HOST = 'http://localhost';
@@ -24,6 +25,7 @@ const FILE_ORDER = ['head', 'priority', 'tail'];
 
 let activePort = PATH_A;
 let currentRun = null; // run name sent with each action
+let lastRecorded = null; // name of the last run whose result reached the server
 
 // no_action is the passive baseline: file order, always path A, no interventions logged.
 // Stall restarts still happen under every policy, because they only resume the upload.
@@ -68,6 +70,7 @@ window.addEventListener('online', flushActions);
 function logAction(type, detail) {
   actionQueue.push({ type, detail, t: Date.now(), run: currentRun });
   flushActions();
+  ui.actionLogged(type, detail);
 }
 
 // Sends a POST and keeps retrying until the server accepts it. Used for run stop.
@@ -249,6 +252,7 @@ function uploadPart(blob, metadata, label, fileOffset, reportProgress, shouldYie
         // Stop the stalled request first, so two requests never write to the same part.
         Promise.resolve(current.abort(false)).catch(() => {});
         console.warn(`[${label}] Restarting in ${RESTART_MS / 1000}s: ${reason}`);
+        ui.actionLogged('retry', `${label}: restarting in ${RESTART_MS / 1000} s (${reason})`);
       }
 
       setTimeout(() => {
@@ -308,6 +312,7 @@ export async function startUpload(file, priority, deadlineMs, prStartPct, prEndP
   // The server writes one CSV row per metrics sample once the run is registered.
   await startRun({ name: runName, profile, policy });
   currentRun = runName;
+  const startMs = Date.now();
 
   setPolicy(policy);
   activePort = PATH_A; // a switch in an earlier run must not carry over
@@ -340,6 +345,11 @@ export async function startUpload(file, priority, deadlineMs, prStartPct, prEndP
     { label: 'tail', blob: file.slice(end, size), fileOffset: end },
   ].filter(p => p.blob.size > 0);
 
+  ui.runStarted({
+    runName, profile, policy, startMs, deadlineMs,
+    parts: pending.map(p => ({ label: p.label, size: p.blob.size })),
+  });
+
   const urls = {};
   const sentBytes = {}; // per part, so a paused part's bytes stay counted
 
@@ -349,11 +359,13 @@ export async function startUpload(file, priority, deadlineMs, prStartPct, prEndP
     const isPriority = p.label === 'priority';
     if (isPriority) setPriorityFirst(); // any head bytes left now go after it
     console.log(`Next part: ${p.label} (${reason})`);
+    ui.partStatus(p.label, 'uploading');
 
     const result = await uploadPart(
       p.blob, metadata, p.label, p.fileOffset,
       sent => {
         sentBytes[p.label] = sent;
+        ui.partProgress(p.label, sent);
         setConfirmed(Object.values(sentBytes).reduce((sum, n) => sum + n, 0),
           sentBytes.priority || 0, sentBytes.head || 0);
         // Bytes of the priority part confirmed while still before the deadline.
@@ -369,10 +381,16 @@ export async function startUpload(file, priority, deadlineMs, prStartPct, prEndP
     if (result.paused) {
       logAction('reorder', `paused ${p.label} at ${result.sent} bytes: risk is ${getRiskState()}`);
       pending.push({ ...p, resume: result });
+      ui.partStatus(p.label, 'paused');
       continue;
     }
     urls[p.label] = result.url;
-    if (isPriority) priorityDoneAt = Date.now();
+    ui.partProgress(p.label, p.blob.size);
+    ui.partStatus(p.label, 'done');
+    if (isPriority) {
+      priorityDoneAt = Date.now();
+      ui.priorityDone(priorityDoneAt);
+    }
   }
 
   const order = FILE_ORDER.filter(k => urls[k]);
@@ -389,37 +407,120 @@ export async function startUpload(file, priority, deadlineMs, prStartPct, prEndP
     priority_bytes_on_time: bytesOnTime,
   });
   console.log(`Run ${runName} recorded: priority on time = ${priorityOnTime}`);
+  lastRecorded = runName;
+  ui.runFinished({ priorityOnTime, bytesOnTime, priorityBytes, joined });
   if (!joined) throw new Error('All parts arrived, but joining them failed. The run was still recorded.');
+}
+
+const SETTINGS_KEY = 'continu4.setup';
+
+function checkedValue(name) {
+  const el = document.querySelector(`input[name="${name}"]:checked`);
+  return el ? el.value : null;
+}
+
+function setChecked(name, value) {
+  const el = document.querySelector(`input[name="${name}"][value="${value}"]`);
+  if (el) el.checked = true;
+}
+
+// steady_rules_3 -> steady_rules_4; a name without a number gets _2.
+function nextRunName(name) {
+  const m = name.match(/^(.*?)(\d+)$/);
+  return m ? `${m[1]}${Number(m[2]) + 1}` : `${name}_2`;
 }
 
 export function bindUI() {
   const fileInput = document.getElementById('fileInput');
+  const fileLabel = document.getElementById('fileLabel');
   const prioritySelect = document.getElementById('prioritySelect');
   const deadlineSeconds = document.getElementById('deadlineSeconds');
   const prStart = document.getElementById('prStart');
   const prEnd = document.getElementById('prEnd');
+  const rangeInfo = document.getElementById('rangeInfo');
   const runName = document.getElementById('runName');
-  const profileSelect = document.getElementById('profileSelect');
-  const policySelect = document.getElementById('policySelect');
+  const summary = document.getElementById('runSummary');
   const startBtn = document.getElementById('startBtn');
+
+  // Restore the last setup, so a series of runs needs fewer changes.
+  try {
+    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
+    if (saved.deadline) deadlineSeconds.value = saved.deadline;
+    if (saved.prStart !== undefined) prStart.value = saved.prStart;
+    if (saved.prEnd !== undefined) prEnd.value = saved.prEnd;
+    if (saved.priority) prioritySelect.value = saved.priority;
+    if (saved.runName) runName.value = saved.runName;
+    if (saved.policy) setChecked('policy', saved.policy);
+    if (saved.profile) setChecked('profile', saved.profile);
+  } catch (e) { /* ignore a broken saved setup */ }
+
+  function saveSettings() {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({
+      deadline: deadlineSeconds.value, prStart: prStart.value, prEnd: prEnd.value,
+      priority: prioritySelect.value, runName: runName.value.trim(),
+      policy: checkedValue('policy'), profile: checkedValue('profile'),
+    }));
+  }
+
+  // The line above the Start button: exactly what will be recorded.
+  function refresh(clearError = true) {
+    const file = fileInput.files[0];
+    fileLabel.textContent = file ? `${file.name} · ${ui.formatBytes(file.size)}` : 'Choose a file';
+    const s = Number(prStart.value);
+    const e = Number(prEnd.value);
+    rangeInfo.textContent = file && s >= 0 && e <= 100 && s < e
+      ? `= ${ui.formatBytes(Math.round((e / 100) * file.size) - Math.round((s / 100) * file.size))} of ${ui.formatBytes(file.size)}`
+      : '';
+    const deadline = deadlineSeconds.value ? `${deadlineSeconds.value} s` : 'no deadline';
+    summary.innerHTML = '';
+    for (const [k, v] of [['run', runName.value.trim() || '–'], ['profile', checkedValue('profile')],
+      ['policy', checkedValue('policy')], ['deadline', deadline]]) {
+      const item = document.createElement('span');
+      item.className = `sum-item sum-${k}`;
+      item.innerHTML = '<small></small><b></b>';
+      item.children[0].textContent = k;
+      item.children[1].textContent = v;
+      if (k === 'policy') item.dataset.policy = v;
+      summary.appendChild(item);
+    }
+    if (clearError) ui.showFormError('');
+  }
+
+  for (const el of document.querySelectorAll('#setupCard input, #setupCard select')) {
+    el.addEventListener('input', () => refresh());
+    el.addEventListener('change', () => refresh());
+  }
+  refresh();
+  ui.initUI();
 
   startBtn.addEventListener('click', () => {
     const file = fileInput.files[0];
-    if (!file) { alert('Select a file first'); return; }
+    if (!file) { ui.showFormError('Select a file first.'); return; }
     const s = Number(prStart.value);
     const e = Number(prEnd.value);
-    if (s < 0 || e > 100 || s > e) { alert('Priority range must be 0 to 100, start before end'); return; }
+    if (s < 0 || e > 100 || s > e) { ui.showFormError('Priority range must be 0 to 100, start before end.'); return; }
     // An empty or past deadline would turn off the risk check and the recording.
     const deadlineS = Number(deadlineSeconds.value);
-    if (!(deadlineS > 0)) { alert('Enter a deadline in seconds from Start, for example 380'); return; }
-    if (!runName.value.trim()) { alert('Enter a run name, for example steady_1'); return; }
-    startBtn.disabled = true; // one upload at a time, so runs cannot mix
-    startUpload(
-      file, prioritySelect.value, Date.now() + deadlineS * 1000, s, e,
-      runName.value.trim(), profileSelect.value, policySelect.value
-    )
-      .catch(err => { console.error(err); alert(err.message); })
-      .finally(() => { startBtn.disabled = false; });
+    if (!(deadlineS > 0)) { ui.showFormError('Enter a deadline in seconds from Start, for example 380.'); return; }
+    const name = runName.value.trim();
+    if (!name) { ui.showFormError('Enter a run name, for example steady_1.'); return; }
+    const policy = checkedValue('policy');
+    const profile = checkedValue('profile');
+    if (!policy || !profile) { ui.showFormError('Choose a policy and a network profile.'); return; }
+
+    saveSettings();
+    ui.setFormLocked(true); // one upload at a time, so runs cannot mix
+    startUpload(file, prioritySelect.value, Date.now() + deadlineS * 1000, s, e, name, profile, policy)
+      .catch(err => { console.error(err); ui.showFormError(err.message); })
+      .finally(() => {
+        ui.setFormLocked(false);
+        // Ready for the next run of the series. The server refuses a name that exists.
+        if (lastRecorded === name) {
+          runName.value = nextRunName(name);
+          saveSettings();
+        }
+        refresh(false);
+      });
   });
 }
 

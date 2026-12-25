@@ -1,0 +1,271 @@
+// ui.js: everything the page shows. The uploader and the risk loop call these functions;
+// nothing here changes what is uploaded or recorded.
+
+const API = 'http://localhost:8000';
+const SPARK_POINTS = 60;
+const HEALTH_MS = 5000;
+const STATES = ['idle', 'warming', 'on_track', 'at_risk', 'lost', 'unreachable'];
+const PART_ORDER = ['head', 'priority', 'tail'];
+
+const $ = id => document.getElementById(id);
+
+let run = null;          // the run on screen: start time, deadline, parts
+let speedHistory = [];
+
+// ---------- formatting ----------
+
+export function formatBytes(n) {
+  if (!(n > 0)) return '0 B';
+  if (n >= 1e9) return `${(n / 1e9).toFixed(2)} GB`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1)} MB`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(0)} kB`;
+  return `${n} B`;
+}
+
+function formatSeconds(s) {
+  const sign = s < 0 ? '-' : '';
+  s = Math.abs(s);
+  if (s < 60) return `${sign}${s.toFixed(0)} s`;
+  const m = Math.floor(s / 60);
+  return `${sign}${m} min ${String(Math.floor(s % 60)).padStart(2, '0')} s`;
+}
+
+function sinceStart(ms) {
+  return run ? ((ms - run.startMs) / 1000).toFixed(1) : '0.0';
+}
+
+// ---------- server status ----------
+
+async function checkHealth() {
+  const pill = $('serverStatus');
+  try {
+    const res = await fetch(`${API}/health`, { signal: AbortSignal.timeout(2000) });
+    const ok = res.ok;
+    pill.className = `pill ${ok ? 'pill-ok' : 'pill-bad'}`;
+    pill.querySelector('.label').textContent = ok ? 'Server: online' : `Server: error ${res.status}`;
+  } catch (e) {
+    pill.className = 'pill pill-bad';
+    pill.querySelector('.label').textContent = 'Server: offline';
+  }
+}
+
+// ---------- risk and network (called every second) ----------
+
+function setBadge(state) {
+  const badge = $('riskBadge');
+  const known = STATES.includes(state) ? state : 'idle';
+  badge.className = `badge state-${known}`;
+  badge.textContent = state.replace('_', ' ');
+}
+
+function renderNetwork(m) {
+  $('speedValue').textContent = `${(m.speed_bps / 1000).toFixed(0)} kB/s`;
+  $('latencyValue').textContent = `${m.latency_ms.toFixed(0)} ms`;
+  $('jitterValue').textContent = `${m.jitter_ms.toFixed(0)} ms`;
+  $('lossValue').textContent = `${m.loss_pct.toFixed(0)} %`;
+  const b = m.path === 'B';
+  const pill = $('pathPill');
+  pill.textContent = b ? 'Path B · 1082' : 'Path A · 1081';
+  pill.classList.toggle('pill-switched', b);
+
+  if (run && !run.finished) {
+    speedHistory.push(m.speed_bps);
+    if (speedHistory.length > SPARK_POINTS) speedHistory.shift();
+    drawSpark();
+  }
+}
+
+function drawSpark() {
+  const max = Math.max(1, ...speedHistory);
+  const step = 300 / (SPARK_POINTS - 1);
+  const pts = speedHistory.map((v, i) => `${(i * step).toFixed(1)},${(58 - (v / max) * 54).toFixed(1)}`);
+  $('speedLine').setAttribute('points', pts.join(' '));
+}
+
+function renderDeadline() {
+  if (!run) return;
+  const now = run.finished ? run.endMs : Date.now();
+  const total = (run.deadlineMs - run.startMs) / 1000;
+  const elapsed = (now - run.startMs) / 1000;
+  const left = (run.deadlineMs - now) / 1000;
+  const fill = $('deadlineBar');
+  fill.style.width = `${Math.min(100, Math.max(0, (elapsed / total) * 100))}%`;
+  fill.classList.toggle('late', left < 0);
+  if (run.priorityDoneMs) {
+    const early = (run.deadlineMs - run.priorityDoneMs) / 1000;
+    $('deadlineText').textContent = early >= 0
+      ? `Priority part done ${formatSeconds(early)} before the deadline`
+      : `Priority part done ${formatSeconds(-early)} after the deadline`;
+  } else {
+    $('deadlineText').textContent = left >= 0
+      ? `Deadline in ${formatSeconds(left)}`
+      : `Deadline passed ${formatSeconds(-left)} ago`;
+  }
+  $('elapsedText').textContent = `${formatSeconds(elapsed)} of ${formatSeconds(total)}`;
+}
+
+/**
+ * One tick of the risk loop.
+ * mode: 'idle' (no upload), 'risk' (state from the policy) or 'unreachable' (server down).
+ */
+export function renderTick({ mode, policy, state, risk, metrics }) {
+  renderNetwork(metrics);
+  renderDeadline();
+  if (mode === 'idle') {
+    setBadge('idle');
+    $('pmissValue').textContent = '–';
+    $('pmissBar').style.width = '0%';
+    $('policyValue').textContent = run ? run.policy : '–';
+    $('riskReason').textContent = 'No upload in progress.';
+    return;
+  }
+  if (mode === 'unreachable') {
+    setBadge('unreachable');
+    $('riskReason').textContent = 'Cannot reach the risk server (localhost:8000).';
+    return;
+  }
+  setBadge(state);
+  const p = Math.max(0, Math.min(1, risk.p_miss));
+  $('pmissValue').textContent = p.toFixed(2);
+  const bar = $('pmissBar');
+  bar.style.width = `${(p * 100).toFixed(0)}%`;
+  bar.className = `bar-fill ${p >= 0.7 ? 'hot' : p >= 0.4 ? 'warm' : 'cool'}`;
+  $('policyValue').textContent = policy;
+  $('riskReason').textContent = risk.reason || '';
+}
+
+// ---------- run and parts ----------
+
+function renderParts() {
+  const bar = $('partsBar');
+  const legend = $('partsLegend');
+  bar.innerHTML = '';
+  legend.innerHTML = '';
+  const total = run.parts.reduce((s, p) => s + p.size, 0) || 1;
+  for (const label of PART_ORDER) {
+    const part = run.parts.find(p => p.label === label);
+    if (!part) continue;
+    const seg = document.createElement('div');
+    seg.className = `seg seg-${label} status-${part.status}`;
+    seg.style.flexGrow = String(part.size / total);
+    const fill = document.createElement('div');
+    fill.className = 'seg-fill';
+    fill.style.width = `${Math.min(100, (part.sent / part.size) * 100)}%`;
+    seg.appendChild(fill);
+    bar.appendChild(seg);
+
+    const item = document.createElement('div');
+    item.className = `legend-item legend-${label}`;
+    item.innerHTML = '<span class="swatch"></span><span class="name"></span><span class="status"></span><span class="bytes"></span>';
+    item.querySelector('.name').textContent = label;
+    item.querySelector('.status').textContent = part.status;
+    item.querySelector('.status').className = `status status-${part.status}`;
+    item.querySelector('.bytes').textContent = `${formatBytes(part.sent)} / ${formatBytes(part.size)}`;
+    legend.appendChild(item);
+  }
+  const sent = run.parts.reduce((s, p) => s + p.sent, 0);
+  $('totalText').textContent = `${formatBytes(sent)} of ${formatBytes(total)} (${((sent / total) * 100).toFixed(0)} %)`;
+}
+
+export function runStarted({ runName, profile, policy, startMs, deadlineMs, parts }) {
+  run = {
+    runName, profile, policy, startMs, deadlineMs,
+    parts: parts.map(p => ({ ...p, sent: 0, status: 'waiting' })),
+    priorityDoneMs: null, finished: false, endMs: null,
+  };
+  speedHistory = [];
+  drawSpark();
+  $('runTitle').textContent = `${runName} · ${profile} · ${policy}`;
+  $('resultBanner').hidden = true;
+  $('activityLog').innerHTML = '';
+  logLine('start', `Run started: ${formatSeconds((deadlineMs - startMs) / 1000)} deadline`);
+  renderParts();
+  renderDeadline();
+}
+
+export function partStatus(label, status) {
+  if (!run) return;
+  const part = run.parts.find(p => p.label === label);
+  if (!part) return;
+  const prev = part.status;
+  part.status = status;
+  if (status === 'uploading' && prev !== 'uploading') {
+    logLine('part', `${label} part ${prev === 'paused' ? 'resumed' : 'started'}`);
+  }
+  if (status === 'done') logLine('done', `${label} part complete`);
+  renderParts();
+}
+
+export function partProgress(label, sent) {
+  if (!run) return;
+  const part = run.parts.find(p => p.label === label);
+  if (!part) return;
+  part.sent = sent;
+  renderParts();
+}
+
+export function priorityDone(ms) {
+  if (!run) return;
+  run.priorityDoneMs = ms;
+  renderDeadline();
+}
+
+// type: 'reorder', 'switch', 'retry', or a UI-only event such as 'start' or 'part'.
+export function actionLogged(type, detail) {
+  logLine(type, detail);
+}
+
+function logLine(type, detail) {
+  const log = $('activityLog');
+  if (log.firstElementChild && log.firstElementChild.classList.contains('muted')) log.innerHTML = '';
+  const li = document.createElement('li');
+  li.className = `log-${type}`;
+  const t = document.createElement('span');
+  t.className = 'log-time';
+  t.textContent = `+${sinceStart(Date.now())} s`;
+  const kind = document.createElement('span');
+  kind.className = 'log-type';
+  kind.textContent = type;
+  const text = document.createElement('span');
+  text.className = 'log-text';
+  text.textContent = detail;
+  li.append(t, kind, text);
+  log.prepend(li);
+}
+
+export function runFinished({ priorityOnTime, bytesOnTime, priorityBytes, joined }) {
+  if (!run) return;
+  run.finished = true;
+  run.endMs = Date.now();
+  renderDeadline();
+  const banner = $('resultBanner');
+  banner.hidden = false;
+  banner.className = `result ${priorityOnTime ? 'result-ok' : 'result-late'}`;
+  const head = priorityOnTime ? 'Priority part on time' : 'Priority part late';
+  const bytes = `${formatBytes(bytesOnTime)} of ${formatBytes(priorityBytes)} arrived before the deadline.`;
+  const join = joined ? 'All parts joined. Run recorded.' : 'Joining the parts failed. Run still recorded.';
+  banner.innerHTML = '<b></b><span></span><span></span>';
+  banner.children[0].textContent = head;
+  banner.children[1].textContent = bytes;
+  banner.children[2].textContent = join;
+  logLine(priorityOnTime ? 'done' : 'late', `Run recorded: ${head.toLowerCase()}`);
+}
+
+// ---------- form ----------
+
+export function showFormError(message) {
+  const el = $('formError');
+  el.textContent = message;
+  el.hidden = !message;
+}
+
+export function setFormLocked(locked) {
+  $('setupCard').classList.toggle('locked', locked);
+  for (const el of $('setupCard').querySelectorAll('input, select, button')) el.disabled = locked;
+  $('startBtn').textContent = locked ? 'Uploading…' : 'Start upload';
+}
+
+export function initUI() {
+  checkHealth();
+  setInterval(checkHealth, HEALTH_MS);
+}
