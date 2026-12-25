@@ -16,6 +16,11 @@ const STATE_TEXT = {
 const $ = id => document.getElementById(id);
 
 let run = null;          // the run on screen: start time, deadline, parts
+let clock = () => Date.now(); // the demo replays recorded runs on its own clock
+
+export function setClock(fn) {
+  clock = fn;
+}
 let speedHistory = [];
 
 // ---------- formatting ----------
@@ -91,7 +96,7 @@ function drawSpark() {
 
 function renderDeadline() {
   if (!run) return;
-  const now = run.finished ? run.endMs : Date.now();
+  const now = run.finished ? run.endMs : clock();
   const total = (run.deadlineMs - run.startMs) / 1000;
   const elapsed = (now - run.startMs) / 1000;
   const left = (run.deadlineMs - now) / 1000;
@@ -130,7 +135,7 @@ function settledState() {
   if (!run) return null;
   if (run.finished) return 'finished';
   if (run.priorityDoneMs) return 'priority_done';
-  if (Date.now() > run.deadlineMs) return 'deadline_passed';
+  if (clock() > run.deadlineMs) return 'deadline_passed';
   return null;
 }
 
@@ -261,7 +266,7 @@ function logLine(type, detail) {
   li.className = `log-${type}`;
   const t = document.createElement('span');
   t.className = 'log-time';
-  t.textContent = `+${sinceStart(Date.now())} s`;
+  t.textContent = `+${sinceStart(clock())} s`;
   const kind = document.createElement('span');
   kind.className = 'log-type';
   kind.textContent = type;
@@ -272,22 +277,22 @@ function logLine(type, detail) {
   log.prepend(li);
 }
 
-export function runFinished({ priorityOnTime, bytesOnTime, priorityBytes, joined }) {
+export function runFinished({ priorityOnTime, bytesOnTime, priorityBytes, joined, note }) {
   if (!run) return;
   run.finished = true;
-  run.endMs = Date.now();
+  run.endMs = clock();
   renderDeadline();
   const banner = $('resultBanner');
   banner.hidden = false;
   banner.className = `result ${priorityOnTime ? 'result-ok' : 'result-late'}`;
   const head = priorityOnTime ? 'Priority part on time' : 'Priority part late';
   const bytes = `${formatBytes(bytesOnTime)} of ${formatBytes(priorityBytes)} arrived before the deadline.`;
-  const join = joined ? 'All parts joined. Run recorded.' : 'Joining the parts failed. Run still recorded.';
+  const join = note || (joined ? 'All parts joined. Run recorded.' : 'Joining the parts failed. Run still recorded.');
   banner.innerHTML = '<b></b><span></span><span></span>';
   banner.children[0].textContent = head;
   banner.children[1].textContent = bytes;
   banner.children[2].textContent = join;
-  logLine(priorityOnTime ? 'done' : 'late', `Run recorded: ${head.toLowerCase()}`);
+  logLine(priorityOnTime ? 'done' : 'late', `${note ? 'Replay ended' : 'Run recorded'}: ${head.toLowerCase()}`);
 }
 
 // ---------- form ----------

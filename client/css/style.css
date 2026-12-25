@@ -286,3 +286,25 @@ button.primary:disabled { cursor: progress; background: var(--line); color: var(
 .log-switch .log-text, .log-retry .log-text { color: var(--warn); }
 .log-late .log-text { color: var(--bad); }
 .log-done .log-text { color: var(--ok); }
+
+/* ---------- demo page ---------- */
+
+.scenarios { display: grid; gap: 6px; }
+.scenario { cursor: pointer; }
+.scenario input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.scenario span {
+  display: grid; grid-template-columns: 1fr auto; gap: 2px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--field);
+}
+.scenario b { font-weight: 600; }
+.scenario small { grid-column: 1; color: var(--muted); font-size: 12px; }
+.scenario em { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-style: normal; font-size: 12px; font-weight: 600; }
+.scenario input:checked + span { border-color: var(--accent); background: rgba(77, 163, 255, 0.08); }
+.scenario input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tag-ok { color: var(--ok); }
+.tag-late { color: var(--bad); }
+.segmented.speed { max-width: 240px; }
+.demo-note { margin: 14px 0 0; }

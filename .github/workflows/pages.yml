@@ -1,0 +1,50 @@
+# Builds the demo (client/demo.html, which replays recorded runs) and publishes it to
+# GitHub Pages. The demo uploads nothing and needs no server.
+name: Deploy demo to GitHub Pages
+
+on:
+  push:
+    branches: [master]
+    paths: ["client/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - name: Install
+        working-directory: client
+        run: npm ci
+      - name: Build
+        working-directory: client
+        run: npx vite build --base=/continu4/
+      - name: Use the demo as the start page
+        run: cp client/dist/demo.html client/dist/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: client/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
