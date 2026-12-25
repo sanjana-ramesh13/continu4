@@ -3,6 +3,7 @@
 Usage:
     python scripts/training_session.py            run the next runs of the plan
     python scripts/training_session.py --list     show the plan and what is recorded
+    python scripts/training_session.py --only <run name>    record only that run
 
 For each run it sets the network, tells you the run name and deadline to type on the
 page, changes the network during the run (drops and ramps), and restores full speed
@@ -226,6 +227,14 @@ def main():
             print(f"  [{mark}] {name:20s} {profile:12s} deadline {deadline_for(spec, done) or '(after calibration)'}")
         return
     todo = [p for p in PLAN if p[0] not in done]
+    if "--only" in sys.argv:
+        i = sys.argv.index("--only")
+        wanted = sys.argv[i + 1] if i + 1 < len(sys.argv) else ""
+        if wanted not in {p[0] for p in PLAN}:
+            sys.exit(f"'{wanted}' is not in the plan. See --list.")
+        if wanted in done:
+            sys.exit(f"{wanted} is already recorded.")
+        todo = [p for p in todo if p[0] == wanted]
     print(f"{len(PLAN) - len(todo)} of {len(PLAN)} runs recorded. {len(todo)} to go. Ctrl+C stops; run again to continue.")
     for name, profile, network, spec in todo:
         done = summary_rows()
@@ -239,7 +248,11 @@ def main():
             continue
         record(name, profile, network, deadline)
     fresh_network(FAST)
-    print("\nAll planned runs are recorded. Next: python model/train.py")
+    left = [p[0] for p in PLAN if p[0] not in summary_rows()]
+    if left:
+        print(f"\nDone for now. Next in the plan: {left[0]}  ({len(left)} left)")
+    else:
+        print("\nAll planned runs are recorded. Next: python model/train.py")
 
 
 if __name__ == "__main__":
