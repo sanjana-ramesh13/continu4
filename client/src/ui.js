@@ -281,6 +281,8 @@ export function showFormError(message) {
 export function setFormLocked(locked) {
   $('setupCard').classList.toggle('locked', locked);
   $('setupCard').hidden = locked; // only the progress is shown while a run is going
+  // Switching mode reloads the page, which would stop the upload.
+  $('modeLink').hidden = locked;
   for (const el of $('setupCard').querySelectorAll('input, select, button')) el.disabled = locked;
   if (locked) $('startBtn').textContent = 'Uploading…';
 }

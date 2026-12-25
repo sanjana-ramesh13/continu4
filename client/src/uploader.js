@@ -460,6 +460,12 @@ function nextRunName(name) {
   return m ? `${m[1]}${Number(m[2]) + 1}` : `${name}_2`;
 }
 
+// Leaving or reloading the page stops the upload, so the browser asks first.
+function warnBeforeLeaving(ev) {
+  ev.preventDefault();
+  ev.returnValue = '';
+}
+
 export function bindUI() {
   const fileInput = document.getElementById('fileInput');
   const fileLabel = document.getElementById('fileLabel');
@@ -572,9 +578,11 @@ export function bindUI() {
 
     saveSettings();
     ui.setFormLocked(true); // one upload at a time, so runs cannot mix
+    window.addEventListener('beforeunload', warnBeforeLeaving);
     startUpload(file, prioritySelect.value, Date.now() + deadlineS * 1000, s, e, name, profile, policy)
       .catch(err => { console.error(err); ui.showFormError(err.message); })
       .finally(() => {
+        window.removeEventListener('beforeunload', warnBeforeLeaving);
         ui.setFormLocked(false);
         // Ready for the next run of the series. The server refuses a name that exists.
         if (LAB && lastRecorded === name) {
