@@ -9,6 +9,9 @@ checkpoint is recorded in a hash-chained log.
 > All network behaviour is **emulated** with Toxiproxy. Results must be
 > labelled as emulated in every output or report.
 
+**Live demo:** https://sanjana-ramesh13.github.io/continu4/ replays recorded runs in the
+browser (nothing is uploaded).
+
 ## What it is for
 
 CONTINU4 helps when a **large file** must arrive by a **deadline** over a **weak or
@@ -61,13 +64,16 @@ continu4/
 ├── PROGRESS.md            # Phase log, test results and the policy comparison
 ├── README.md              # This file
 ├── client/                # Browser client (HTML/JS/CSS, Vite)
-│   └── src/               # uploader.js, risk.js, metrics.js, ui.js, utils.js
+│   ├── demo.html          # GitHub Pages demo: replays recorded runs
+│   ├── public/            # demo-runs.json (exported recorded runs)
+│   └── src/               # uploader.js, risk.js, metrics.js, ui.js, demo.js, utils.js
 ├── server/                # FastAPI app: risk, model, run records, checkpoints
 ├── scripts/
 │   ├── seed_toxiproxy.py  # Create path A and path B and apply a network profile
 │   ├── sudden_drop.py     # Drop the bandwidth after a fixed number of seconds
 │   ├── drop_on_start.py   # Drop the bandwidth N seconds after a run starts
 │   ├── training_session.py # Guided recording of the model's training runs
+│   ├── export_demo_data.py # Export recorded runs for the demo page
 │   └── e2e_check.py       # Check one finished run end to end
 ├── model/                 # Risk model (LightGBM): features.py, train.py, model.txt
 ├── uploads/               # tusd storage (created at runtime)
@@ -180,6 +186,17 @@ it reads `model.txt` only at start, and `--reload` does not watch it.
 The features (model/features.py) are shared with the server. "Leave one profile out" in the
 output is the test for a network the model was not trained on; the `lossy` profile is
 recorded only for that test.
+
+### Demo page (GitHub Pages)
+`client/demo.html` replays recorded runs second by second with the same display as the
+real page: the measured network values, the risk, every action and the result. It
+uploads nothing and needs no server. The runs it shows are exported from `data/runs/`:
+```bash
+python scripts/export_demo_data.py     # writes client/public/demo-runs.json
+```
+Locally: `npm run dev` in `client/`, then open http://localhost:5173/demo.html.
+On every push to `master` that changes `client/`, `.github/workflows/pages.yml` builds
+the demo and publishes it to GitHub Pages (Settings → Pages → Source: GitHub Actions).
 
 ### 7. Check a run end to end
 After a run has finished (the page says it is recorded):

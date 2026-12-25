@@ -416,7 +416,9 @@ const SETTINGS_KEY = 'continu4.setup';
 
 // User mode (default): file, deadline and Start only. Lab mode (?lab in the address):
 // policy, run name and profile for recording experiments.
-const LAB = new URLSearchParams(location.search).has('lab');
+// Switching changes only what the page shows, without a reload, so a running upload
+// keeps going and keeps the policy it started with.
+let lab = new URLSearchParams(location.search).has('lab');
 // Policy in user mode. The formula had fewer false alarms than the model on unseen
 // networks (PROGRESS.md, Phase 5); change to 'rules_model' to use the model.
 const USER_POLICY = 'rules';
@@ -458,6 +460,12 @@ function setChecked(name, value) {
 function nextRunName(name) {
   const m = name.match(/^(.*?)(\d+)$/);
   return m ? `${m[1]}${Number(m[2]) + 1}` : `${name}_2`;
+}
+
+// Leaving or reloading the page stops the upload, so the browser asks first.
+function warnBeforeLeaving(ev) {
+  ev.preventDefault();
+  ev.returnValue = '';
 }
 
 export function bindUI() {
@@ -518,7 +526,7 @@ export function bindUI() {
     document.getElementById('policyHelp').textContent = POLICY_HELP[checkedValue('policy')] || '';
     document.getElementById('profileHelp').textContent =
       `${PROFILE_HELP[profileSelect.value] || ''} Only a label for the results: set the network itself with the script.`;
-    if (!startBtn.disabled) startBtn.textContent = LAB ? `Start upload · ${checkedValue('policy')}` : 'Start upload';
+    if (!startBtn.disabled) startBtn.textContent = lab ? `Start upload · ${checkedValue('policy')}` : 'Start upload';
     if (clearError) ui.showFormError('');
   }
 
@@ -547,10 +555,21 @@ export function bindUI() {
 
   // Mode switch: hide the experiment settings for normal users.
   const modeLink = document.getElementById('modeLink');
-  modeLink.textContent = LAB ? 'Exit lab mode' : 'Lab mode';
-  modeLink.href = LAB ? location.pathname : '?lab';
-  document.body.classList.toggle('lab', LAB);
-  for (const el of document.querySelectorAll('.lab-only')) el.hidden = !LAB;
+  function applyMode() {
+    modeLink.textContent = lab ? 'Exit lab mode' : 'Lab mode';
+    modeLink.href = lab ? location.pathname : '?lab';
+    document.body.classList.toggle('lab', lab);
+    for (const el of document.querySelectorAll('.lab-only')) el.hidden = !lab;
+    ui.renderRunHeader();
+    refresh(false);
+  }
+  modeLink.addEventListener('click', ev => {
+    ev.preventDefault();
+    lab = !lab;
+    history.replaceState(null, '', lab ? '?lab' : location.pathname); // F5 keeps the mode
+    applyMode();
+  });
+  applyMode();
 
   refresh();
   ui.initUI();
@@ -564,20 +583,23 @@ export function bindUI() {
     // An empty or past deadline would turn off the risk check and the recording.
     const deadlineS = Number(deadlineSeconds.value);
     if (!(deadlineS > 0)) { ui.showFormError('Enter a deadline in seconds from Start, for example 380.'); return; }
-    const name = LAB ? runName.value.trim() : userRunName();
+    const runLab = lab; // the mode at Start decides this run's settings
+    const name = runLab ? runName.value.trim() : userRunName();
     if (!name) { ui.showFormError('Enter a run name, for example steady_1.'); return; }
-    const policy = LAB ? checkedValue('policy') : USER_POLICY;
-    const profile = LAB ? profileSelect.value : USER_PROFILE;
+    const policy = runLab ? checkedValue('policy') : USER_POLICY;
+    const profile = runLab ? profileSelect.value : USER_PROFILE;
     if (!policy || !profile) { ui.showFormError('Choose a policy and a network profile.'); return; }
 
     saveSettings();
     ui.setFormLocked(true); // one upload at a time, so runs cannot mix
+    window.addEventListener('beforeunload', warnBeforeLeaving);
     startUpload(file, prioritySelect.value, Date.now() + deadlineS * 1000, s, e, name, profile, policy)
       .catch(err => { console.error(err); ui.showFormError(err.message); })
       .finally(() => {
+        window.removeEventListener('beforeunload', warnBeforeLeaving);
         ui.setFormLocked(false);
         // Ready for the next run of the series. The server refuses a name that exists.
-        if (LAB && lastRecorded === name) {
+        if (runLab && lastRecorded === name) {
           runName.value = nextRunName(name);
           saveSettings();
         }
