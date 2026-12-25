@@ -156,9 +156,11 @@ without a policy the priority part missed its deadline in 4 of 4 runs; with
 
 The risk model on a new network (the `lossy` profile, left out of training) is in
 section "Phase 5". With the current model (`7447c0acfd7f`), `rules_model` brought the
-priority part in on time in 2 of 2 lossy runs, where `no_action` missed in 3 of 3.
-Limits: it raises more false alarms than the formula on network types it has not seen,
-and once paused too early on a fast link with a long deadline.
+priority part in on time in 2 of 2 lossy runs, where `no_action` missed in 3 of 3. The
+formula (`rules`) did the same (2 of 2), so the model works on the new network but is not
+better than the formula there. Limits: it raises more false alarms than the formula on
+network types it has not seen, and once paused too early on a fast link with a long
+deadline (a repeat test on steady with a 380 s deadline gave no alarm).
 
 ## Data formats
 

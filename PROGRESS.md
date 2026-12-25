@@ -153,7 +153,7 @@ Limits and future work:
   (Done in Phase 5.)
 - Both paths share the same emulated profile, so a switch cannot gain speed here.
 
-## Phase 5: Risk model for a new network (passed on lossy, with limits)
+## Phase 5: Risk model for a new network (passed on lossy, as good as the formula)
 
 All network behaviour is emulated with Toxiproxy. "New network" means a profile the model has
 not seen in training.
@@ -198,18 +198,29 @@ The model passed the lossy test and was saved as `7447c0acfd7f` (trained on all 
 | `lossy_rules_model_4`   | lossy       | 58 s     | 7.6 s          | 35.9 s           | on time |
 | `drop20_rules_model_14` | 20 s drop   | 379 s    | 13.6 s (before the drop at 22.8 s) | 178.7 s | on time |
 | `drop20_rules_model_15` | 20 s drop   | 379 s    | 26.7 s (drop at 23.6 s) | 278.7 s | on time |
+| `steady_long_rules_model_2` | steady  | 380 s    | never          | in file order    | on time, no alarm |
+
+Same lossy runs with the formula (policy `rules`, model `7447c0acfd7f` only logged):
+
+| Run               | Network | Deadline | Head paused at | Priority done at | Result  |
+|-------------------|---------|----------|----------------|------------------|---------|
+| `lossy_rules_2`   | lossy   | 59 s     | 7.2 s          | 35.5 s           | on time |
+| `lossy_rules_3`   | lossy   | 58 s     | 7.5 s          | 35.6 s           | on time |
 
 On lossy the model sees the risk as early as warmup and confirmation allow (5 + 3 samples),
-and the priority part arrives 22 s before the deadline instead of missing it.
+and the priority part arrives 22 s before the deadline instead of missing it. The formula does
+the same on lossy (paused 0.2 s earlier on average), so on this network the model works but is
+not better than the formula.
 
 ### Limits
-- Model and formula were not compared directly on lossy (no `rules` run on lossy). In the
-  evaluation the formula also detects both missed lossy runs.
+- On lossy, model and formula give the same result (2 of 2 on time each, about 36 s).
 - False alarm with long deadlines: in `drop20_rules_model_14` the model said `lost` from 10.6 s on a
   steady 580 kB/s link with a 379 s deadline, before the drop. In the training data almost every
   run with a long deadline on a fast link is a sudden-drop run that missed, and the steady runs
-  have only short deadlines (36–127 s). Steady and noisy `no_action` runs with long deadlines
-  are needed; `steady_long_rules_model_1` (steady, deadline 380) would show the problem directly.
+  have only short deadlines (36–127 s). A direct test, `steady_long_rules_model_2` (steady,
+  deadline 380), gave no alarm: the model's risk stayed at or below 0.46 after warmup. So the
+  alarm in `_14` happened once and was not repeated; more steady and noisy `no_action` runs with
+  long deadlines would still make the model safer.
 - A new kind of slow change (degrading left out) gives many false alarms. The formula is safer
   there.
 - Runs `lossy_*` and `drop20_*` are held back from training; `train_lossy_*` is training data.
@@ -218,7 +229,8 @@ and the priority part arrives 22 s before the deadline instead of missing it.
 - `drop20_rules_model_8`, `_9`, `lossy_rules_model_1`, `_2` were recorded with `no_action` by
   mistake and renamed to `drop20_no_action_5`, `_6`, `lossy_no_action_1`, `_2`.
 - `drop20_rules_model_10` (wrong policy, stopped) and `_13` (stopped at 172 s) moved to
-  `data/runs/discarded/`.
+  `data/runs/discarded/`. Later also `lossy_rules_1` (wrong profile) and
+  `steady_long_rules_model_1` (wrong policy), both stopped within 12 s.
 - The server must be restarted after `train.py --save`; `--reload` does not watch `model.txt`.
 
 ## End-to-end check (passed)
