@@ -189,6 +189,8 @@ button.primary:disabled { cursor: progress; background: var(--line); color: var(
 .state-on_track { background: rgba(62, 207, 142, 0.14); color: var(--ok); }
 .state-at_risk { background: rgba(232, 179, 58, 0.18); color: var(--warn); }
 .state-lost { background: rgba(255, 92, 108, 0.16); color: var(--bad); }
+.state-priority_done { background: rgba(62, 207, 142, 0.14); color: var(--ok); }
+.state-deadline_passed { background: rgba(255, 92, 108, 0.16); color: var(--bad); }
 
 .status-line { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 8px; font-size: 16px; font-weight: 600; }
 .status-line .hint { font-weight: 400; }

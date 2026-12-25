@@ -10,6 +10,7 @@ const PART_NAMES = { head: 'Start of file', priority: 'Important part', tail: 'E
 const STATE_TEXT = {
   idle: 'idle', finished: 'finished', warming: 'measuring', on_track: 'on track',
   at_risk: 'at risk', lost: 'likely late', unreachable: 'server offline',
+  priority_done: 'priority done', deadline_passed: 'deadline passed',
 };
 
 const $ = id => document.getElementById(id);
@@ -58,7 +59,7 @@ async function checkHealth() {
 
 function setBadge(state) {
   const badge = $('riskBadge');
-  const known = STATES.includes(state) ? state : state === 'finished' ? 'finished' : 'idle';
+  const known = STATES.includes(state) || ['finished', 'priority_done', 'deadline_passed'].includes(state) ? state : 'idle';
   badge.className = `badge state-${known}`;
   badge.textContent = STATE_TEXT[state] || state;
   badge.title = `Risk state: ${state}`;
@@ -124,11 +125,21 @@ function renderDeadline() {
  * One tick of the risk loop.
  * mode: 'idle' (no upload), 'risk' (state from the policy) or 'unreachable' (server down).
  */
+// The badge once the deadline question is settled, or null while it is still open.
+function settledState() {
+  if (!run) return null;
+  if (run.finished) return 'finished';
+  if (run.priorityDoneMs) return 'priority_done';
+  if (Date.now() > run.deadlineMs) return 'deadline_passed';
+  return null;
+}
+
 export function renderTick({ mode, policy, state, risk, metrics }) {
   renderNetwork(metrics);
   renderDeadline();
+  const settled = settledState();
   if (mode === 'idle') {
-    setBadge(run && run.finished ? 'finished' : 'idle');
+    setBadge(settled || 'idle');
     $('pmissValue').textContent = '–';
     $('pmissBar').style.width = '0%';
     $('policyValue').textContent = run ? run.policy : '–';
@@ -136,11 +147,11 @@ export function renderTick({ mode, policy, state, risk, metrics }) {
     return;
   }
   if (mode === 'unreachable') {
-    setBadge('unreachable');
+    setBadge(settled || 'unreachable');
     $('riskReason').textContent = 'Cannot reach the risk server (localhost:8000).';
     return;
   }
-  setBadge(state);
+  setBadge(settled || state);
   const p = Math.max(0, Math.min(1, risk.p_miss));
   $('pmissValue').textContent = p.toFixed(2);
   const bar = $('pmissBar');
@@ -183,6 +194,17 @@ function renderParts() {
   $('totalText').textContent = `${formatBytes(sent)} of ${formatBytes(total)} · ${((sent / total) * 100).toFixed(0)} %`;
 }
 
+// Title of the progress card: the file name in user mode, the run details in lab mode.
+export function renderRunHeader() {
+  if (!run) return;
+  const lab = document.body.classList.contains('lab');
+  const deadline = formatSeconds((run.deadlineMs - run.startMs) / 1000);
+  $('runTitle').textContent = lab ? run.runName : (run.fileName || 'Upload');
+  $('runSub').textContent = lab
+    ? `${run.profile} · ${run.policy} · deadline ${deadline}`
+    : `Deadline ${deadline} after Start`;
+}
+
 export function runStarted({ runName, profile, policy, startMs, deadlineMs, parts, fileName }) {
   run = {
     runName, profile, policy, startMs, deadlineMs,
@@ -191,11 +213,9 @@ export function runStarted({ runName, profile, policy, startMs, deadlineMs, part
   };
   speedHistory = [];
   drawSpark();
+  run.fileName = fileName;
   $('progressCard').hidden = false;
-  const lab = document.body.classList.contains('lab');
-  const deadline = `deadline ${formatSeconds((deadlineMs - startMs) / 1000)}`;
-  $('runTitle').textContent = lab ? runName : (fileName || 'Upload');
-  $('runSub').textContent = lab ? `${profile} · ${policy} · ${deadline}` : `Deadline ${formatSeconds((deadlineMs - startMs) / 1000)} after Start`;
+  renderRunHeader();
   $('resultBanner').hidden = true;
   $('activityLog').innerHTML = '';
   logLine('start', `Run started: ${formatSeconds((deadlineMs - startMs) / 1000)} deadline`);
@@ -281,8 +301,7 @@ export function showFormError(message) {
 export function setFormLocked(locked) {
   $('setupCard').classList.toggle('locked', locked);
   $('setupCard').hidden = locked; // only the progress is shown while a run is going
-  // Switching mode reloads the page, which would stop the upload.
-  $('modeLink').hidden = locked;
+
   for (const el of $('setupCard').querySelectorAll('input, select, button')) el.disabled = locked;
   if (locked) $('startBtn').textContent = 'Uploading…';
 }
