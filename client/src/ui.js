@@ -41,10 +41,10 @@ async function checkHealth() {
   try {
     const res = await fetch(`${API}/health`, { signal: AbortSignal.timeout(2000) });
     const ok = res.ok;
-    pill.className = `pill ${ok ? 'pill-ok' : 'pill-bad'}`;
+    pill.className = `server ${ok ? 'pill-ok' : 'pill-bad'}`;
     pill.querySelector('.label').textContent = ok ? 'Server: online' : `Server: error ${res.status}`;
   } catch (e) {
-    pill.className = 'pill pill-bad';
+    pill.className = 'server pill-bad';
     pill.querySelector('.label').textContent = 'Server: offline';
   }
 }
@@ -53,7 +53,7 @@ async function checkHealth() {
 
 function setBadge(state) {
   const badge = $('riskBadge');
-  const known = STATES.includes(state) ? state : 'idle';
+  const known = STATES.includes(state) ? state : state === 'finished' ? 'finished' : 'idle';
   badge.className = `badge state-${known}`;
   badge.textContent = state.replace('_', ' ');
 }
@@ -64,9 +64,9 @@ function renderNetwork(m) {
   $('jitterValue').textContent = `${m.jitter_ms.toFixed(0)} ms`;
   $('lossValue').textContent = `${m.loss_pct.toFixed(0)} %`;
   const b = m.path === 'B';
-  const pill = $('pathPill');
-  pill.textContent = b ? 'Path B · 1082' : 'Path A · 1081';
-  pill.classList.toggle('pill-switched', b);
+  const path = $('pathPill');
+  path.textContent = b ? 'B (switched)' : 'A';
+  path.classList.toggle('switched', b);
 
   if (run && !run.finished) {
     speedHistory.push(m.speed_bps);
@@ -112,11 +112,11 @@ export function renderTick({ mode, policy, state, risk, metrics }) {
   renderNetwork(metrics);
   renderDeadline();
   if (mode === 'idle') {
-    setBadge('idle');
+    setBadge(run && run.finished ? 'finished' : 'idle');
     $('pmissValue').textContent = '–';
     $('pmissBar').style.width = '0%';
     $('policyValue').textContent = run ? run.policy : '–';
-    $('riskReason').textContent = 'No upload in progress.';
+    $('riskReason').textContent = run && run.finished ? 'The run is finished.' : 'No upload in progress.';
     return;
   }
   if (mode === 'unreachable') {
@@ -156,7 +156,7 @@ function renderParts() {
 
     const item = document.createElement('div');
     item.className = `legend-item legend-${label}`;
-    item.innerHTML = '<span class="swatch"></span><span class="name"></span><span class="status"></span><span class="bytes"></span>';
+    item.innerHTML = '<span class="swatch"></span><span class="name"></span><span class="bytes"></span><span class="status"></span>';
     item.querySelector('.name').textContent = label;
     item.querySelector('.status').textContent = part.status;
     item.querySelector('.status').className = `status status-${part.status}`;
@@ -164,7 +164,7 @@ function renderParts() {
     legend.appendChild(item);
   }
   const sent = run.parts.reduce((s, p) => s + p.sent, 0);
-  $('totalText').textContent = `${formatBytes(sent)} of ${formatBytes(total)} (${((sent / total) * 100).toFixed(0)} %)`;
+  $('totalText').textContent = `${formatBytes(sent)} of ${formatBytes(total)} · ${((sent / total) * 100).toFixed(0)} %`;
 }
 
 export function runStarted({ runName, profile, policy, startMs, deadlineMs, parts }) {
@@ -175,7 +175,9 @@ export function runStarted({ runName, profile, policy, startMs, deadlineMs, part
   };
   speedHistory = [];
   drawSpark();
-  $('runTitle').textContent = `${runName} · ${profile} · ${policy}`;
+  $('progressCard').hidden = false;
+  $('runTitle').textContent = runName;
+  $('runSub').textContent = `${profile} · ${policy} · deadline ${formatSeconds((deadlineMs - startMs) / 1000)}`;
   $('resultBanner').hidden = true;
   $('activityLog').innerHTML = '';
   logLine('start', `Run started: ${formatSeconds((deadlineMs - startMs) / 1000)} deadline`);
@@ -217,7 +219,6 @@ export function actionLogged(type, detail) {
 
 function logLine(type, detail) {
   const log = $('activityLog');
-  if (log.firstElementChild && log.firstElementChild.classList.contains('muted')) log.innerHTML = '';
   const li = document.createElement('li');
   li.className = `log-${type}`;
   const t = document.createElement('span');
@@ -261,8 +262,9 @@ export function showFormError(message) {
 
 export function setFormLocked(locked) {
   $('setupCard').classList.toggle('locked', locked);
+  $('setupCard').hidden = locked; // only the progress is shown while a run is going
   for (const el of $('setupCard').querySelectorAll('input, select, button')) el.disabled = locked;
-  $('startBtn').textContent = locked ? 'Uploading…' : 'Start upload';
+  if (locked) $('startBtn').textContent = 'Uploading…';
 }
 
 export function initUI() {

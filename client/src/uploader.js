@@ -446,7 +446,6 @@ export function bindUI() {
   const experimentValues = document.getElementById('experimentValues');
   const advancedValues = document.getElementById('advancedValues');
   const runName = document.getElementById('runName');
-  const summary = document.getElementById('runSummary');
   const startBtn = document.getElementById('startBtn');
 
   // Restore the last setup, so a series of runs needs fewer changes.
@@ -486,18 +485,7 @@ export function bindUI() {
     rangeInfo.textContent = file && s >= 0 && e <= 100 && s < e
       ? `= ${ui.formatBytes(Math.round((e / 100) * file.size) - Math.round((s / 100) * file.size))} of ${ui.formatBytes(file.size)}`
       : '';
-    const deadline = deadlineSeconds.value ? `${deadlineSeconds.value} s` : 'no deadline';
-    summary.innerHTML = '';
-    for (const [k, v] of [['run', runName.value.trim() || '–'], ['profile', profileSelect.value],
-      ['policy', checkedValue('policy')], ['deadline', deadline]]) {
-      const item = document.createElement('span');
-      item.className = `sum-item sum-${k}`;
-      item.innerHTML = '<small></small><b></b>';
-      item.children[0].textContent = k;
-      item.children[1].textContent = v;
-      if (k === 'policy') item.dataset.policy = v;
-      summary.appendChild(item);
-    }
+    if (!startBtn.disabled) startBtn.textContent = `Start upload · ${checkedValue('policy')}`;
     if (clearError) ui.showFormError('');
   }
 
